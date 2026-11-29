@@ -149,10 +149,20 @@ function recordSkip(tx: Database, due: { id: string; refreshIntervalHours: numbe
  * holds it, or when the queue of its key has no room. A key runs as many
  * competitors side by side as its account may have requests in flight.
  *
+ * On a hosted server that sells subscriptions, a workspace with no active
+ * subscription has no queue, so its competitors are left where they are. And
+ * while the server's own account fails, no competitor of any workspace is
+ * claimed: every run would end on the same refusal.
+ *
  * It all happens in one write transaction, so two ticks that fire together
  * cannot claim the same competitor.
  */
-function claimDue({ db, vexqo }: Pick<AppDeps, 'db' | 'vexqo'>, going: ReadonlySet<string>, now: number): Claim[] {
+function claimDue(
+  { db, vexqo, billing }: Pick<AppDeps, 'db' | 'vexqo' | 'billing'>,
+  going: ReadonlySet<string>,
+  now: number,
+): Claim[] {
+  const paused = billing !== undefined && billing.serverAccount.failure() !== null;
   const queues = new Map<string, RequestQueue | null>();
   const queueOf = (workspaceId: string): RequestQueue | null => {
     let queue = queues.get(workspaceId);
@@ -202,7 +212,7 @@ function claimDue({ db, vexqo }: Pick<AppDeps, 'db' | 'vexqo'>, going: ReadonlyS
 
     const claims: Claim[] = [];
     for (const one of due) {
-      if (one.creditState !== 'ok') continue;
+      if (paused || one.creditState !== 'ok') continue;
       if (one.leaseExpiresAt !== null && one.leaseExpiresAt > now) {
         recordSkip(tx, one, now);
         continue;
@@ -227,7 +237,7 @@ function claimDue({ db, vexqo }: Pick<AppDeps, 'db' | 'vexqo'>, going: ReadonlyS
  * The task that runs the refreshes that are due. A run that ends on a refused
  * key or on too few credits stops the scheduled runs of its workspace.
  */
-export function refreshTask(deps: RefreshDeps): TickTask {
+export function refreshTask(deps: RefreshDeps & Pick<AppDeps, 'billing'>): TickTask {
   // The competitors whose runs this server has going. A lease that a run of
   // an earlier process left behind is not in here, so it runs out.
   const going = new Set<string>();
@@ -261,6 +271,6 @@ export function refreshTask(deps: RefreshDeps): TickTask {
  * The task that looks at the accounts of stopped workspaces. A workspace it
  * finds able to pay again has its due competitors claimed by the next tick.
  */
-export function accountCheckTask(deps: Pick<AppDeps, 'db' | 'vexqo'>): TickTask {
+export function accountCheckTask(deps: Pick<AppDeps, 'db' | 'vexqo' | 'billing'>): TickTask {
   return { name: 'account checks', run: (now) => recheckStoppedAccounts(deps, now) };
 }

@@ -22,7 +22,29 @@ const STATUS: Record<ApiErrorCode, ContentfulStatusCode> = {
   PAGE_ALREADY_SET: 409,
   SAMPLE_READ_ONLY: 403,
   SELF_HOSTED_ONLY: 403,
+  SUBSCRIPTION_REQUIRED: 402,
+  ALREADY_SUBSCRIBED: 409,
+  NO_CUSTOMER_RECORD: 409,
+  RATE_LIMITED: 429,
+  PROVIDER_UNAVAILABLE: 503,
 };
+
+/** The status of an error code, for an answer that is built outside `answerProblems`. */
+export function statusOf(code: ApiErrorCode): ContentfulStatusCode {
+  return STATUS[code];
+}
+
+/**
+ * What a hosted workspace is told when the data source turns the server's own
+ * key down. The key and its account are the operator's, so the answer names
+ * neither and asks nothing of the user.
+ */
+export function providerUnavailable(): ApiError {
+  return {
+    code: 'PROVIDER_UNAVAILABLE',
+    message: 'The data provider is not available right now. Nothing is wrong on your side. Try again later.',
+  };
+}
 
 /** A request that is turned down before it reaches a data function. */
 export class RequestProblem extends Error {

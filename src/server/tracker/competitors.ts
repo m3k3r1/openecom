@@ -44,7 +44,13 @@ const PREVIEW_LIVE_CREATIVES = 30;
 /** The reasons this file turns a request down. Each is a code of the API. */
 export type CompetitorErrorCode = Extract<
   ApiErrorCode,
-  'INVALID_REQUEST' | 'KEY_MISSING' | 'PAGE_NOT_FOUND' | 'NOTHING_TO_MATCH' | 'ALREADY_TRACKED' | 'PAGE_ALREADY_SET'
+  | 'INVALID_REQUEST'
+  | 'KEY_MISSING'
+  | 'SUBSCRIPTION_REQUIRED'
+  | 'PAGE_NOT_FOUND'
+  | 'NOTHING_TO_MATCH'
+  | 'ALREADY_TRACKED'
+  | 'PAGE_ALREADY_SET'
 >;
 
 /** A request the user can put right. The message is written for the user. */
@@ -187,6 +193,10 @@ export interface PreviewInput {
  * store address alone or a facebook.com address needs. Each request is
  * recorded under `actor`.
  *
+ * The balance it warns by is the one the account read gives. On a hosted
+ * server that sells subscriptions, that is the workspace's own balance in
+ * credits, and not the balance of the server's account.
+ *
  * Throws a `CompetitorError` for input the user can put right, and the
  * client's own errors, such as `OutOfCreditsError`, for a request that failed.
  */
@@ -214,7 +224,9 @@ export async function previewCompetitor(
   const context: RequestContext = { workspaceId, actor };
   const provided = vexqo.clientFor(context);
   if (!provided.ok) {
-    throw new CompetitorError('KEY_MISSING', `No ${dataSourceName} API key is set, so nothing can be looked up.`);
+    throw provided.reason === 'not_subscribed'
+      ? new CompetitorError('SUBSCRIPTION_REQUIRED', 'Looking a competitor up needs an active subscription.')
+      : new CompetitorError('KEY_MISSING', `No ${dataSourceName} API key is set, so nothing can be looked up.`);
   }
   const { client } = provided;
 

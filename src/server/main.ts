@@ -3,9 +3,13 @@ import type { Server } from 'node:http';
 import { createAdaptorServer, type HttpBindings } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
+import Stripe from 'stripe';
 import { type AppDeps, createApp } from './app';
 import { createAuth } from './auth/auth';
 import { tokenSpendGuard } from './auth/tokens';
+import { balanceGuard, createHostedBilling, type HostedBilling, hostedKeyRules } from './billing/allowance';
+import { createStripeProvider } from './billing/stripe';
+import { BillingPlanError } from './billing/tiers';
 import { openDatabase } from './db/client';
 import { loadEnv } from './env';
 import { createMailer } from './mail';
@@ -18,9 +22,44 @@ const env = loadEnv();
 const database = openDatabase(env.DATA_DIR);
 const sendMail = env.mail && createMailer(env.mail);
 const auth = createAuth({ env, db: database.db, sendMail });
-// A request that an agent token causes has to fit into the token's daily credit limit.
-const vexqo = createVexqoProvider({ env, db: database.db, guards: [tokenSpendGuard({ db: database.db })] });
-const deps: AppDeps = { env, db: database.db, auth, sendMail, vexqo, media: systemMediaAccess() };
+
+// A hosted server with the billing settings sells subscriptions. Any other server has no billing.
+let billing: HostedBilling | undefined;
+try {
+  billing = createHostedBilling({
+    env,
+    sendMail,
+    provider: (settings) => createStripeProvider(new Stripe(settings.STRIPE_SECRET_KEY)),
+  });
+} catch (error) {
+  if (!(error instanceof BillingPlanError)) throw error;
+  console.error(error.message);
+  process.exit(1);
+}
+if (billing && !env.VEXQO_API_KEY) {
+  // An account could pay for a subscription here and would get no data for it.
+  console.error('Invalid settings:\n  VEXQO_API_KEY is required when the billing settings are set.');
+  process.exit(1);
+}
+if (env.APP_MODE === 'hosted' && !billing) {
+  console.log(
+    "Hosted mode with no billing settings: every account uses the server's API key and nobody is charged. " +
+      'See docs/hosted.md.',
+  );
+}
+
+const vexqo = createVexqoProvider({
+  env,
+  db: database.db,
+  guards: [
+    // A request that an agent token causes has to fit into the token's daily credit limit.
+    tokenSpendGuard({ db: database.db }),
+    // On a server that sells subscriptions, every request is paid from the balance of its workspace.
+    balanceGuard({ db: database.db, billing }),
+  ],
+  hosted: hostedKeyRules({ db: database.db, billing }),
+});
+const deps: AppDeps = { env, db: database.db, auth, sendMail, vexqo, media: systemMediaAccess(), billing };
 const app = createApp(deps);
 // What the server does on a schedule. A part that has more such work adds its task here.
 const scheduler = createScheduler([accountCheckTask(deps), refreshTask(deps), digestTask(deps)]);

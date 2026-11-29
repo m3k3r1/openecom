@@ -328,6 +328,12 @@ export interface CreativeListResponse {
  *   Scheduled refreshes are stopped until the balance covers `creditsNeeded`.
  *
  * In both stopped states everything the app has stored stays readable.
+ *
+ * On a hosted server that sells subscriptions, the account is the
+ * workspace's own balance: `out_of_credits` says that its allowance and its
+ * top-ups do not cover a request, and `creditsNeeded` is in credits at the
+ * server's rate. `key_refused` does not occur there, because the key is the
+ * server's. `WorkspaceAppState.billing` has the reason in the hosted words.
  */
 export type CreditState = 'ok' | 'key_refused' | 'out_of_credits';
 
@@ -354,6 +360,11 @@ export interface WorkspaceAppState {
   creditsNeeded: number | null;
   /** The address where credits for the data source are bought. */
   buyCreditsUrl: string;
+  /**
+   * Where the workspace stands with its subscription. It is there only on a
+   * hosted server that sells subscriptions, and left out everywhere else.
+   */
+  billing?: WorkspaceBillingState;
 }
 
 /**
@@ -522,6 +533,14 @@ export interface UsageResponse {
  * - `PAGE_ALREADY_SET`: the competitor follows a page already, and a page cannot be swapped.
  * - `SAMPLE_READ_ONLY`: the competitor is one of the sample set, which cannot be changed or removed.
  * - `SELF_HOSTED_ONLY`: the request is for a self-hosted install, and this is the hosted version.
+ * - `SUBSCRIPTION_REQUIRED`: the hosted workspace has no active subscription, which the request needs.
+ * - `ALREADY_SUBSCRIBED`: the workspace has an active subscription, so no second one is started. A plan
+ *   is changed in the customer portal.
+ * - `NO_CUSTOMER_RECORD`: the workspace never started a checkout, so the payment provider has no
+ *   customer to open the portal for.
+ * - `RATE_LIMITED`: too many checkouts were started in a short time. The answer carries `Retry-After`.
+ * - `PROVIDER_UNAVAILABLE`: the data provider does not answer for this server. Nothing the user did is
+ *   wrong, and there is nothing for the user to fix.
  */
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
@@ -535,7 +554,12 @@ export type ApiErrorCode =
   | 'ALREADY_TRACKED'
   | 'PAGE_ALREADY_SET'
   | 'SAMPLE_READ_ONLY'
-  | 'SELF_HOSTED_ONLY';
+  | 'SELF_HOSTED_ONLY'
+  | 'SUBSCRIPTION_REQUIRED'
+  | 'ALREADY_SUBSCRIBED'
+  | 'NO_CUSTOMER_RECORD'
+  | 'RATE_LIMITED'
+  | 'PROVIDER_UNAVAILABLE';
 
 export interface ApiError {
   code: ApiErrorCode;
@@ -543,7 +567,12 @@ export interface ApiError {
   message: string;
   /** With `OUT_OF_CREDITS`: the most credits the refused request could cost. Null when the data source did not say. */
   needed?: number | null;
-  /** With `OUT_OF_CREDITS`: the credits the account has left. */
+  /**
+   * With `OUT_OF_CREDITS`: the credits the account has left. On a hosted
+   * server that sells subscriptions, both numbers are the workspace's own:
+   * what its allowance and top-up balance pay for, in credits at the
+   * server's rate. They are never the numbers of the server's account.
+   */
   balance?: number | null;
 }
 
@@ -636,4 +665,89 @@ export interface AgentTokenCreatedResponse {
   token: AgentTokenSummary;
   /** What the agent sends as `Authorization: Bearer <secret>`. Show it once: it cannot be read again. */
   secret: string;
+}
+
+/**
+ * Where a hosted workspace stands with its subscription.
+ *
+ * - `none`: it never had a paid subscription.
+ * - `active`: its subscription runs. It stays active while the payment
+ *   provider tries again to collect a renewal that failed.
+ * - `ended`: it had a subscription that was cancelled or is no longer paid.
+ */
+export type SubscriptionState = 'none' | 'active' | 'ended';
+
+/**
+ * Why a hosted workspace gets no refresh now. The code is stable, and the web
+ * app words it. When more than one reason holds, this is the first of them in
+ * the order below, which puts what the user can act on first.
+ *
+ * - `not_subscribed`: the workspace never subscribed. It reads sample data.
+ * - `subscription_ended`: the subscription has ended. What the app stored stays readable.
+ * - `balance_used_up`: the allowance of the period and the top-up balance do
+ *   not cover a request any more. A top-up or the next period starts refreshes again.
+ * - `provider_unavailable`: the data provider does not answer for this
+ *   server. The operator is told, and refreshes start again by themselves.
+ */
+export type HostedStopReason = 'not_subscribed' | 'subscription_ended' | 'balance_used_up' | 'provider_unavailable';
+
+/** What the app state says about the subscription of a hosted workspace. */
+export interface WorkspaceBillingState {
+  subscriptionState: SubscriptionState;
+  /** Null while nothing stands in the way of a refresh. */
+  stopReason: HostedStopReason | null;
+  /**
+   * True while the data provider does not answer for this server. It is true
+   * for every workspace at once, whatever `stopReason` says.
+   */
+  providerUnavailable: boolean;
+}
+
+/** One subscription tier on offer. */
+export interface BillingTierOffer {
+  id: string;
+  name: string;
+  /** What the tier costs a month, in cents. */
+  monthlyPriceCents: number;
+  /** The usage each paid month includes, in millionths of a dollar. */
+  includedUsageMicros: number;
+}
+
+/** One top-up on offer. Buying it adds its amount to the top-up balance. */
+export interface TopupOffer {
+  id: string;
+  amountCents: number;
+}
+
+/**
+ * The answer of `GET /api/billing`. Money is in millionths of a dollar unless
+ * the name of a field says cents.
+ */
+export interface BillingStateResponse {
+  subscriptionState: SubscriptionState;
+  /** The id of the tier of the last paid invoice. Null for a workspace that never subscribed. */
+  tier: string | null;
+  /** When the paid period ends, in milliseconds since 1970. Null for a workspace that never subscribed. */
+  periodEndAt: number | null;
+  /** What is left of the allowance of the period. It is spent before the top-up balance. */
+  allowanceMicros: number;
+  /** What is left of the top-ups the workspace bought. A new period keeps it. */
+  topupMicros: number;
+  /** What one credit of usage costs. A request that costs 2 credits takes twice this from the balance. */
+  rateMicrosPerCredit: number;
+  /** Whether the payment provider has a customer for the workspace, so that the portal can be opened. */
+  hasCustomer: boolean;
+  tiers: BillingTierOffer[];
+  topups: TopupOffer[];
+}
+
+/**
+ * The answer of `POST /api/billing/checkout/subscription`, which takes
+ * `tierId`, of `POST /api/billing/checkout/topup`, which takes `topupId`, and
+ * of `POST /api/billing/portal`, which takes nothing. Send the browser to the
+ * address. A checkout comes back to `/billing?checkout=success` or
+ * `/billing?checkout=cancelled`, and the portal to `/billing`.
+ */
+export interface BillingRedirectResponse {
+  url: string;
 }

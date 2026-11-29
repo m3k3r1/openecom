@@ -22,6 +22,7 @@ import type {
 } from '../../shared/types';
 import type { AppDeps } from '../app';
 import { type AppEnv, currentSession, currentWorkspaceId, requireSession } from '../auth/workspace';
+import { BalanceUsedUpError } from '../billing/allowance';
 import { isSampleCompetitorId, readsSampleData, type SampleData, sampleData } from '../sample/data';
 import {
   addCompetitor,
@@ -36,13 +37,25 @@ import { listCreatives } from '../tracker/creatives';
 import { listProducts } from '../tracker/products';
 import { listTimeline, parseTimelineCursor } from '../tracker/timeline';
 import { KeyRefusedError, OutOfCreditsError } from '../vexqo/errors';
-import { answerProblems, RequestProblem, readBody } from './problems';
+import { ProviderUnavailableError } from '../vexqo/provider';
+import { answerProblems, providerUnavailable, RequestProblem, readBody } from './problems';
 
 /** What to answer for an error of the watchlist or the data source that a user can act on. Null for any other error. */
 function problemOf(error: unknown): ApiError | null {
   if (error instanceof CompetitorError) return { code: error.code, message: error.message };
+  // On the hosted version the key is the server's, and its failure is nothing a user can put right.
+  if (error instanceof ProviderUnavailableError) return providerUnavailable();
   if (error instanceof KeyRefusedError) {
     return { code: 'KEY_REFUSED', message: `${dataSourceName} refused the API key. Check the key in the settings.` };
+  }
+  if (error instanceof BalanceUsedUpError) {
+    // The numbers are the workspace's own: what the request can cost, and what its balance pays for.
+    return {
+      code: 'OUT_OF_CREDITS',
+      message: 'The allowance and the top-up balance of this account do not cover this request.',
+      needed: error.needed,
+      balance: error.balance,
+    };
   }
   if (error instanceof OutOfCreditsError) {
     return {
@@ -160,6 +173,15 @@ export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' 
   routes.post('/', requireSession, async (c) => {
     const workspaceId = currentWorkspaceId(c);
     const input = await readBody(c, addBody);
+    // A hosted workspace follows nobody until it has subscribed. A workspace
+    // with no key at all may add: its competitor waits for the key.
+    const access = vexqo.clientFor({ workspaceId, actor: { kind: 'user' } });
+    if (!access.ok && access.reason === 'not_subscribed') {
+      throw new RequestProblem({
+        code: 'SUBSCRIPTION_REQUIRED',
+        message: 'Adding a competitor needs an active subscription.',
+      });
+    }
     const added = addCompetitor(db, workspaceId, input, Date.now());
     return c.json(added satisfies CompetitorAddedResponse, added.created ? 201 : 200);
   });

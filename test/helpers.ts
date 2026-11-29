@@ -9,6 +9,8 @@ import { eq } from 'drizzle-orm';
 import { type AppDeps, createApp } from '../src/server/app';
 import { createAuth } from '../src/server/auth/auth';
 import { tokenSpendGuard } from '../src/server/auth/tokens';
+import { balanceGuard, createHostedBilling, hostedKeyRules } from '../src/server/billing/allowance';
+import { createFakeBillingProvider, type FakeBillingProvider } from '../src/server/billing/provider';
 import { openDatabase } from '../src/server/db/client';
 import { encryptSecret } from '../src/server/db/crypto';
 import { workspace, workspaceMember } from '../src/server/db/schema';
@@ -35,6 +37,12 @@ export interface TestDeps {
    * also says how much disk space is free. No test fetches a real file.
    */
   mediaHost: FakeMediaHost;
+  /**
+   * What the server reaches in place of the payment provider, when the
+   * settings make it a hosted server that sells subscriptions. A test decides
+   * what it reports as paid. No test reaches a real payment provider.
+   */
+  payments: FakeBillingProvider;
   /** Closes the database and deletes its folder. Call it when the test ends. */
   cleanup(): void;
 }
@@ -46,8 +54,9 @@ export interface TestDepsOptions {
    */
   vexqoFetch?: typeof fetch;
   /**
-   * The clock of the requests to Vexqo. Pass a `createTestClock()`, or a test
-   * that sends more requests than a minute allows waits out that minute.
+   * The clock of the requests to Vexqo, and of the billing ledger. Pass a
+   * `createTestClock()`, or a test that sends more requests than a minute
+   * allows waits out that minute.
    */
   time?: QueueTime;
 }
@@ -85,7 +94,9 @@ const noVexqo: typeof fetch = async () => {
  * The data folder is always the temporary one. With the five mail settings,
  * the server gets a mailer that puts each message in `mailbox` and connects
  * to nothing. The images and videos of creatives come from `mediaHost`, which
- * answers every address with a small file of its own.
+ * answers every address with a small file of its own. With hosted mode and the
+ * four billing settings, the server sells subscriptions through `payments`,
+ * a payment provider that runs inside the test.
  */
 export function createTestDeps(settings: Record<string, string> = {}, options: TestDepsOptions = {}): TestDeps {
   const dataDir = mkdtempSync(join(tmpdir(), 'tracker-test-'));
@@ -101,20 +112,25 @@ export function createTestDeps(settings: Record<string, string> = {}, options: T
       },
     });
   const auth = createAuth({ env, db: database.db, sendMail });
+  const payments = createFakeBillingProvider();
+  // The settings decide whether there is billing, as in src/server/main.ts. The provider is always the fake.
+  const billing = createHostedBilling({ env, sendMail, provider: () => payments, time: options.time });
   const vexqo = createVexqoProvider({
     env,
     db: database.db,
     fetch: options.vexqoFetch ?? noVexqo,
     time: options.time,
-    // The same guards as the server in src/server/main.ts.
-    guards: [tokenSpendGuard({ db: database.db, time: options.time })],
+    // The same guards and rules as the server in src/server/main.ts.
+    guards: [tokenSpendGuard({ db: database.db, time: options.time }), balanceGuard({ db: database.db, billing })],
+    hosted: hostedKeyRules({ db: database.db, billing }),
   });
   const mediaHost = createFakeMediaHost();
 
   return {
-    deps: { env, db: database.db, auth, sendMail, vexqo, media: mediaHost.access },
+    deps: { env, db: database.db, auth, sendMail, vexqo, media: mediaHost.access, billing },
     mailbox,
     mediaHost,
+    payments,
     cleanup() {
       database.close();
       rmSync(dataDir, { recursive: true, force: true });

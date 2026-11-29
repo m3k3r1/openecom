@@ -5,19 +5,52 @@
 import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { dataSourceUrl } from '../../shared/name';
-import type { AppStateResponse, WorkspaceAppState } from '../../shared/types';
+import type {
+  AppStateResponse,
+  CreditState,
+  HostedStopReason,
+  WorkspaceAppState,
+  WorkspaceBillingState,
+} from '../../shared/types';
 import type { AppDeps } from '../app';
 import { signUpOpen } from '../auth/auth';
 import { type AppEnv, currentSession } from '../auth/workspace';
+import { billingAccountOf } from '../billing/allowance';
 import { workspace } from '../db/schema';
 import { readsSampleData } from '../sample/data';
 
-export function appStateRoutes({ db, env, sendMail, vexqo }: Pick<AppDeps, 'db' | 'env' | 'sendMail' | 'vexqo'>) {
+export function appStateRoutes({
+  db,
+  env,
+  sendMail,
+  vexqo,
+  billing,
+}: Pick<AppDeps, 'db' | 'env' | 'sendMail' | 'vexqo' | 'billing'>) {
   const routes = new Hono<AppEnv>();
+
+  /**
+   * Where a workspace stands with its subscription, on a server that sells
+   * them. The first reason that holds is the one given, and the ones a user
+   * can act on come first.
+   */
+  function billingState(workspaceId: string, creditState: CreditState): WorkspaceBillingState | undefined {
+    if (!billing) return undefined;
+    const subscriptionState = billingAccountOf(db, workspaceId)?.subscriptionState ?? 'none';
+    const providerUnavailable = billing.serverAccount.failure() !== null;
+
+    let stopReason: HostedStopReason | null = null;
+    if (subscriptionState === 'none') stopReason = 'not_subscribed';
+    else if (subscriptionState === 'ended') stopReason = 'subscription_ended';
+    // On such a server the stopped state of a workspace is about its own balance, never about a key.
+    else if (creditState !== 'ok') stopReason = 'balance_used_up';
+    else if (providerUnavailable) stopReason = 'provider_unavailable';
+    return { subscriptionState, stopReason, providerUnavailable };
+  }
 
   function workspaceState(workspaceId: string): WorkspaceAppState | null {
     const row = db.select().from(workspace).where(eq(workspace.id, workspaceId)).get();
     if (!row) return null;
+    const hosted = billingState(workspaceId, row.creditState);
     return {
       id: row.id,
       name: row.name,
@@ -26,6 +59,8 @@ export function appStateRoutes({ db, env, sendMail, vexqo }: Pick<AppDeps, 'db' 
       creditState: row.creditState,
       creditsNeeded: row.creditsNeeded,
       buyCreditsUrl: dataSourceUrl,
+      // Left out, and not null, on a server with no billing.
+      ...(hosted ? { billing: hosted } : {}),
     };
   }
 

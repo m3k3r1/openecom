@@ -851,6 +851,11 @@ export function sampleData(now: number): SampleData {
  * reads its own data even with no key, so adding the first competitor ends
  * the sample.
  *
+ * On a hosted server that sells subscriptions, a workspace has a data source
+ * while its subscription is active: the provider gives it no client before
+ * that. So a new account reads the sample set until it subscribes, and an
+ * account whose subscription ended keeps reading the competitors it has.
+ *
  * This is the one place that decides it. A part of the server that knows
  * another reason why a workspace cannot have data yet adds that reason here.
  */
