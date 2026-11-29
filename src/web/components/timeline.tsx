@@ -1,0 +1,431 @@
+// The timeline of one competitor: what its ads and its products did, by day,
+// the newest day first. The entries of the first load are what was there
+// before the app started to watch, so they sit under one group at the end and
+// do not crowd out the changes a refresh found.
+
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  ListFilter,
+  type LucideIcon,
+  PackageCheck,
+  PackageX,
+  Play,
+  RotateCcw,
+  Square,
+  Tag,
+} from 'lucide-react';
+import { useId, useMemo, useState } from 'react';
+import type {
+  CreativeSummary,
+  ProductChange,
+  ProductState,
+  TimelineEntry,
+  TimelineEventType,
+} from '../../shared/types';
+import { cn } from '../lib/cn';
+import { countOf, dayKey, formatDay, formatPrice, formatTime, productLabel, safeHref } from '../lib/format';
+import { CreativeLinks, CreativeMedia, CreativeThumbButton, creativeName, runSummary } from './creative-card';
+import { CreativeDetailDialog } from './creative-detail';
+import { EmptyState } from './empty-state';
+import { Button } from './ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
+
+/** The entries of one day, the newest first. */
+export interface DayGroup {
+  /** The day as `YYYY-MM-DD`, in the browser's time zone. */
+  key: string;
+  /** A moment of the day, to write its date from. */
+  at: number;
+  entries: TimelineEntry[];
+}
+
+export interface GroupedTimeline {
+  /** The changes a refresh found, by day, the newest day first. */
+  days: DayGroup[];
+  /** The entries of the first load, by day, the newest day first. */
+  baseline: DayGroup[];
+  baselineCount: number;
+}
+
+function byDay(entries: TimelineEntry[]): DayGroup[] {
+  const groups: DayGroup[] = [];
+  for (const entry of entries) {
+    const key = dayKey(entry.happenedAt);
+    const last = groups.at(-1);
+    if (last && last.key === key) last.entries.push(entry);
+    else groups.push({ key, at: entry.happenedAt, entries: [entry] });
+  }
+  return groups;
+}
+
+/**
+ * Sorts the entries newest first and splits them in two: the changes a
+ * refresh found, and the entries of the first load. Each part is grouped by
+ * the day an entry happened on.
+ */
+export function groupTimeline(entries: TimelineEntry[]): GroupedTimeline {
+  const sorted = [...entries].sort((a, b) => b.happenedAt - a.happenedAt);
+  const baseline = sorted.filter((entry) => entry.isBaseline);
+  return {
+    days: byDay(sorted.filter((entry) => !entry.isBaseline)),
+    baseline: byDay(baseline),
+    baselineCount: baseline.length,
+  };
+}
+
+type KindFilter = 'all' | TimelineEventType;
+
+const KIND_LABELS: Record<KindFilter, string> = {
+  all: 'All changes',
+  creative_started: 'Ad starts',
+  creative_stopped: 'Ad stops',
+  price_changed: 'Price changes',
+  availability_changed: 'Availability changes',
+};
+
+const STATE_WORDS: Record<ProductState, string> = {
+  available: 'In stock',
+  out_of_stock: 'Out of stock',
+  removed: 'Removed from store',
+  unreadable: 'Could not be read',
+  not_shopify: 'Not a Shopify product',
+  unknown: 'Not checked yet',
+};
+
+interface EntryLook {
+  label: string;
+  icon: LucideIcon;
+  /** The tint of the icon. The label says the same in words. */
+  tint: string;
+}
+
+function lookOf(entry: TimelineEntry): EntryLook {
+  if (entry.type === 'creative_started') {
+    return entry.isRestart
+      ? { label: 'Ad restarted', icon: RotateCcw, tint: 'bg-success/15 text-success' }
+      : { label: 'Ad started', icon: Play, tint: 'bg-success/15 text-success' };
+  }
+  if (entry.type === 'creative_stopped') {
+    return { label: 'Ad stopped', icon: Square, tint: 'bg-foreground/10 text-muted-foreground' };
+  }
+  if (entry.type === 'price_changed') {
+    return { label: 'Price changed', icon: Tag, tint: 'bg-info/15 text-info' };
+  }
+  const back = entry.change?.after.state === 'available';
+  return {
+    label: 'Availability changed',
+    icon: back ? PackageCheck : PackageX,
+    tint: back ? 'bg-success/15 text-success' : 'bg-warning/20 text-warning-foreground dark:text-warning',
+  };
+}
+
+const VALUE_CLASS = 'rounded px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums';
+
+/** What a product was and what it is now, as "before → after". The new value says in words and by an arrow which way it went. */
+function ChangeValues({ entry, change }: { entry: TimelineEntry; change: ProductChange }) {
+  let before: string;
+  let after: string;
+  let direction: 'up' | 'down' | 'same' = 'same';
+  let afterTint = 'bg-muted text-foreground';
+
+  if (entry.type === 'price_changed') {
+    before = formatPrice(change.before.lowestPrice, change.before.currency);
+    after = formatPrice(change.after.lowestPrice, change.after.currency);
+    const was = Number(change.before.lowestPrice);
+    const is = Number(change.after.lowestPrice);
+    if (Number.isFinite(was) && Number.isFinite(is) && was !== is) direction = is < was ? 'down' : 'up';
+    if (direction === 'down') afterTint = 'bg-success/20 text-success';
+    if (direction === 'up') afterTint = 'bg-warning/20 text-warning-foreground dark:text-warning';
+  } else {
+    before = STATE_WORDS[change.before.state ?? 'unknown'];
+    after = STATE_WORDS[change.after.state ?? 'unknown'];
+    if (change.after.state === 'available') afterTint = 'bg-success/20 text-success';
+    else if (change.after.state === 'removed') afterTint = 'bg-destructive/15 text-destructive';
+    else afterTint = 'bg-warning/20 text-warning-foreground dark:text-warning';
+  }
+
+  const Direction = direction === 'down' ? ArrowDown : direction === 'up' ? ArrowUp : null;
+  return (
+    <div data-slot="change-values" className="flex flex-wrap items-center gap-1.5">
+      <span data-slot="value-before" className="font-mono text-xs text-muted-foreground tabular-nums">
+        <span className="sr-only">Before: </span>
+        {before}
+      </span>
+      <ArrowRight className="size-3 shrink-0 text-muted-foreground/60" aria-hidden />
+      <span data-slot="value-after" className={cn(VALUE_CLASS, 'inline-flex items-center gap-1', afterTint)}>
+        <span className="sr-only">After: </span>
+        {Direction ? <Direction className="size-3" aria-hidden /> : null}
+        {after}
+        {direction === 'same' ? null : <span className="sr-only">{direction === 'down' ? ', lower' : ', higher'}</span>}
+      </span>
+    </div>
+  );
+}
+
+function CreativeEntry({
+  creative,
+  now,
+  onOpen,
+}: {
+  creative: CreativeSummary;
+  now: number;
+  onOpen: (creative: CreativeSummary) => void;
+}) {
+  const name = creativeName(creative);
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <button
+        type="button"
+        onClick={() => onOpen(creative)}
+        aria-label={`View ad: ${name}`}
+        className="group/open flex min-w-0 cursor-pointer items-start gap-3 rounded-lg text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <CreativeMedia
+          item={creative.media[0]}
+          alt={`Ad image: ${name}`}
+          className="size-16 shrink-0 rounded-md border border-border sm:size-20"
+        />
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="font-medium group-hover/open:underline">{creative.title ?? 'Ad with no title'}</span>
+          {creative.text ? <span className="line-clamp-2 text-muted-foreground">{creative.text}</span> : null}
+          <span className="text-xs text-muted-foreground">{runSummary(creative, now)}</span>
+        </span>
+      </button>
+      <CreativeLinks creative={creative} />
+    </div>
+  );
+}
+
+function ProductEntry({ entry, onOpen }: { entry: TimelineEntry; onOpen: (creative: CreativeSummary) => void }) {
+  const { product, change, linkedCreatives } = entry;
+  if (!product) return null;
+  const href = safeHref(product.url);
+  const name = productLabel(product);
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        {href ? (
+          <a href={href} target="_blank" rel="noreferrer" className="font-medium underline-offset-4 hover:underline">
+            {name}
+          </a>
+        ) : (
+          <span className="font-medium">{name}</span>
+        )}
+        {change ? <ChangeValues entry={entry} change={change} /> : null}
+      </div>
+      {linkedCreatives.length > 0 ? (
+        <div data-slot="linked-creatives" className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">
+            {linkedCreatives.length === 1 ? 'The ad that links to it' : `The ${linkedCreatives.length} ads that link to it`}
+          </span>
+          {linkedCreatives.map((creative) => (
+            <CreativeThumbButton key={creative.id} creative={creative} onOpen={onOpen} className="size-10" />
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">No ad links to it now.</p>
+      )}
+    </div>
+  );
+}
+
+function Entry({
+  entry,
+  now,
+  onOpen,
+}: {
+  entry: TimelineEntry;
+  now: number;
+  onOpen: (creative: CreativeSummary) => void;
+}) {
+  const look = lookOf(entry);
+  const Icon = look.icon;
+  return (
+    <li data-slot="timeline-entry" data-entry-type={entry.type} className="flex gap-3 px-4 py-3 text-sm">
+      <span className={cn('mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full', look.tint)}>
+        <Icon className="size-3.5" aria-hidden />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <span className="font-medium">{look.label}</span>
+          {/* The library dates a start or an end by its day. Only a change a refresh found has a time of day. */}
+          {entry.happenedAt === entry.observedAt ? (
+            <time dateTime={new Date(entry.happenedAt).toISOString()} className="text-xs text-muted-foreground">
+              {formatTime(entry.happenedAt)}
+            </time>
+          ) : null}
+        </div>
+        {entry.creative ? (
+          <CreativeEntry creative={entry.creative} now={now} onOpen={onOpen} />
+        ) : (
+          <ProductEntry entry={entry} onOpen={onOpen} />
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Day({
+  group,
+  now,
+  onOpen,
+}: {
+  group: DayGroup;
+  now: number;
+  onOpen: (creative: CreativeSummary) => void;
+}) {
+  const headingId = useId();
+  return (
+    <section data-slot="timeline-day" data-day={group.key} aria-labelledby={headingId}>
+      <h3
+        id={headingId}
+        className="border-b border-border bg-foreground/[0.03] px-4 py-2 text-xs font-medium tracking-wide text-muted-foreground uppercase"
+      >
+        {formatDay(group.at)}
+      </h3>
+      <ol className="divide-y divide-border border-b border-border">
+        {group.entries.map((entry) => (
+          <Entry key={entry.id} entry={entry} now={now} onOpen={onOpen} />
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+export interface TimelineProps {
+  /** The entries loaded so far, in any order. */
+  entries: TimelineEntry[];
+  /** The time the run of a live ad is counted to, in milliseconds since 1970. */
+  now: number;
+  /** Whether the server has a page after the ones loaded. */
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
+}
+
+export function Timeline({ entries, now, hasMore = false, loadingMore = false, onLoadMore }: TimelineProps) {
+  const [kind, setKind] = useState<KindFilter>('all');
+  const [baselineOpen, setBaselineOpen] = useState(false);
+  const [opened, setOpened] = useState<CreativeSummary | null>(null);
+  const baselineId = useId();
+
+  const shown = useMemo(
+    () => (kind === 'all' ? entries : entries.filter((entry) => entry.type === kind)),
+    [entries, kind],
+  );
+  const grouped = useMemo(() => groupTimeline(shown), [shown]);
+  const empty = shown.length === 0;
+
+  const loadMore =
+    hasMore && onLoadMore ? (
+      <Button variant="outline" size="sm" pending={loadingMore} onClick={onLoadMore}>
+        Load older entries
+      </Button>
+    ) : null;
+
+  return (
+    <div
+      data-slot="timeline"
+      className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <Select value={kind} onValueChange={(value) => setKind(value as KindFilter)}>
+            <SelectTrigger size="sm" aria-label="Show">
+              <ListFilter className="text-muted-foreground" aria-hidden />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="start">
+              {(Object.keys(KIND_LABELS) as KindFilter[]).map((value) => (
+                <SelectItem key={value} value={value}>
+                  {KIND_LABELS[value]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <span className="text-sm text-muted-foreground">
+            {countOf(shown.length, 'entry', 'entries')}
+            {hasMore ? ' loaded' : ''}
+          </span>
+        </div>
+      </div>
+
+      {/* Every row ends on a line. The last one would double the card's own border, so it is pulled under it. */}
+      <div className="-mb-px flex flex-col">
+        {empty ? (
+          kind === 'all' ? (
+            <EmptyState
+              variant="plain"
+              title="No changes yet"
+              description="New ads, stopped ads and product changes show here after the next refresh."
+              action={loadMore}
+            />
+          ) : (
+            <EmptyState
+              kind="filtered"
+              variant="plain"
+              title={hasMore ? 'None among the entries loaded so far' : 'No entries of this kind'}
+              description={`The filter is set to "${KIND_LABELS[kind]}".`}
+              action={
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button variant="outline" size="sm" onClick={() => setKind('all')}>
+                    Show all changes
+                  </Button>
+                  {loadMore}
+                </div>
+              }
+            />
+          )
+        ) : null}
+
+        {grouped.days.map((group) => (
+          <Day key={group.key} group={group} now={now} onOpen={setOpened} />
+        ))}
+
+        {!empty && grouped.days.length === 0 && grouped.baselineCount > 0 && kind === 'all' ? (
+          <p className="border-b border-border px-4 py-3 text-sm text-muted-foreground">
+            No refresh has found a change yet. What was there when this competitor was added is below.
+          </p>
+        ) : null}
+
+        {grouped.baselineCount > 0 ? (
+          <section data-slot="timeline-baseline">
+            <button
+              type="button"
+              aria-expanded={baselineOpen}
+              aria-controls={baselineOpen ? baselineId : undefined}
+              onClick={() => setBaselineOpen((open) => !open)}
+              className="flex w-full cursor-pointer flex-wrap items-center gap-x-2 gap-y-0.5 border-b border-border px-4 py-3 text-left text-sm outline-none transition-colors hover:bg-foreground/[0.03] focus-visible:bg-foreground/[0.03]"
+            >
+              {baselineOpen ? (
+                <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              ) : (
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              )}
+              <span className="font-medium">Loaded when added</span>
+              <span className="text-muted-foreground">{countOf(grouped.baselineCount, 'entry', 'entries')}</span>
+              <span className="w-full pl-6 text-xs text-muted-foreground">
+                What was already there before the first refresh, by the Ad Library's own dates.
+              </span>
+            </button>
+            {baselineOpen ? (
+              <div id={baselineId}>
+                {grouped.baseline.map((group) => (
+                  <Day key={group.key} group={group} now={now} onOpen={setOpened} />
+                ))}
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+
+        {!empty && loadMore ? <div className="flex justify-center border-b border-border p-3">{loadMore}</div> : null}
+      </div>
+
+      <CreativeDetailDialog creative={opened} now={now} onClose={() => setOpened(null)} />
+    </div>
+  );
+}

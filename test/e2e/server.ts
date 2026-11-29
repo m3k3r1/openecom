@@ -1,0 +1,245 @@
+// The server the browser tests run against. It is the real app, made by
+// `createApp`, with the built web app served the way the production server
+// serves it. Three things are stand-ins, so a test needs no network: the data
+// source is the in-process fake of test/fake-vexqo.ts, the hosts of images
+// answer one small PNG, and the data folder is a temporary one.
+//
+// The routes under /e2e/ are for the tests alone. They start a fresh install,
+// run the scheduler once on demand, change the fake account, and show the
+// mails the install would have sent.
+//
+// Run it from the repository's root, after `vite build`:
+//
+//   tsx test/e2e/server.ts
+//
+// E2E_PORT sets the port. The browser has to use http://127.0.0.1:<port>,
+// because the sign-in service takes a POST from that origin alone.
+
+import { readFile } from 'node:fs/promises';
+import type { Server } from 'node:http';
+import { deflateSync } from 'node:zlib';
+import { createAdaptorServer, type HttpBindings } from '@hono/node-server';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { Hono } from 'hono';
+import { createApp } from '../../src/server/app';
+import {
+  accountCheckTask,
+  createScheduler,
+  refreshTask,
+  type Scheduler,
+} from '../../src/server/scheduler/scheduler';
+import type { MediaAccess } from '../../src/server/tracker/media';
+import type { QueueTime } from '../../src/server/vexqo/queue';
+import { createFakeVexqo, type FakeVexqo, FIXTURE_PAGE_ID, rawCreative, rawProduct } from '../fake-vexqo';
+import { createTestDeps } from '../helpers';
+import { CLIENT_HEADER, E2E_PORT, NO_LIVE_PAGE_ID, NO_STORE_PAGE_ID, START_BALANCE } from './shared';
+
+const PORT = Number(process.env.E2E_PORT ?? E2E_PORT);
+const APP_URL = `http://127.0.0.1:${PORT}`;
+const WEB_DIR = 'dist/web';
+const HOUR_MS = 60 * 60 * 1000;
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const body = new Uint8Array([...new TextEncoder().encode(type), ...data]);
+  const chunk = new Uint8Array(8 + data.length + 4);
+  const view = new DataView(chunk.buffer);
+  view.setUint32(0, data.length);
+  chunk.set(body, 4);
+  view.setUint32(8 + data.length, crc32(body));
+  return chunk;
+}
+
+/** A real PNG image of one colour, 64 pixels square, so a browser draws it. The colour follows from `seed`. */
+function pngImage(seed: string): Uint8Array<ArrayBuffer> {
+  const size = 64;
+  let hash = 7;
+  for (const letter of seed) hash = (hash * 31 + letter.charCodeAt(0)) >>> 0;
+  const colour = [80 + (hash & 0x7f), 80 + ((hash >> 8) & 0x7f), 80 + ((hash >> 16) & 0x7f)];
+
+  // Each row is a filter byte and then three bytes for every pixel.
+  const row = new Uint8Array(1 + size * 3);
+  for (let x = 0; x < size; x++) row.set(colour, 1 + x * 3);
+  const pixels = new Uint8Array(row.length * size);
+  for (let y = 0; y < size; y++) pixels.set(row, y * row.length);
+
+  const header = new Uint8Array(13);
+  const view = new DataView(header.buffer);
+  view.setUint32(0, size);
+  view.setUint32(4, size);
+  header.set([8, 2, 0, 0, 0], 8);
+
+  return new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ...pngChunk('IHDR', header),
+    ...pngChunk('IDAT', deflateSync(pixels)),
+    ...pngChunk('IEND', new Uint8Array()),
+  ]);
+}
+
+/** Every file a creative shows is answered with a small image of its own colour, and nothing is fetched. */
+const media: MediaAccess = {
+  fetch: async (input) => {
+    const address = new URL(input instanceof Request ? input.url : String(input));
+    const body = pngImage(`${address.origin}${address.pathname}`);
+    return new Response(body, {
+      status: 200,
+      headers: { 'content-type': 'image/png', 'content-length': String(body.byteLength) },
+    });
+  },
+  lookup: async () => ['203.0.113.10'],
+  freeBytes: async () => Number.MAX_SAFE_INTEGER,
+};
+
+/**
+ * The clock of the requests to the data source. A wait moves it on and ends
+ * at once, so a run with more requests than a minute allows takes no minute.
+ */
+function instantClock(): QueueTime {
+  let ahead = 0;
+  return {
+    now: () => Date.now() + ahead,
+    sleep: async (ms) => {
+      ahead += ms;
+    },
+  };
+}
+
+/** What the fake knows at the start of every install. test/e2e/install.ts names the same pages for the tests. */
+function seed(fake: FakeVexqo): void {
+  // The fixture page comes with the fake: five live and two stopped creatives
+  // that lead to fixture-trail.example. Its products get prices here, so a
+  // first load reads them.
+  fake.setProduct(
+    rawProduct({
+      url: 'https://fixture-trail.example/products/summit-bottle',
+      name: 'Summit Bottle 750ml',
+      variants: [{ id: '44000000000011', price: '32.00' }],
+    }),
+  );
+  // A search for the store's name finds the fixture page, so a store address alone gets its page proposed.
+  fake.setSearch('fixture-trail', fake.page(FIXTURE_PAGE_ID).live);
+
+  // A page whose creatives lead nowhere, so no store can be proposed for it.
+  const unlinked = [1, 2, 3].map((number) => {
+    const record = rawCreative({
+      id: `90080070071${number}`,
+      pageId: NO_STORE_PAGE_ID,
+      pageName: 'Quiet Harbor Studio',
+      text: `Open studio day ${number}. Come and see the kiln.`,
+      title: `Open studio ${number}`,
+    });
+    (record.snapshot as Record<string, unknown>).link_url = null;
+    return record;
+  });
+  fake.setPage(NO_STORE_PAGE_ID, { live: unlinked, stopped: [] });
+
+  // A page that runs nothing now.
+  fake.setPage(NO_LIVE_PAGE_ID, { live: [], stopped: [] });
+}
+
+interface Install {
+  app: ReturnType<typeof createApp>;
+  fake: FakeVexqo;
+  scheduler: Scheduler;
+  /** Every mail the install sent, oldest first. It fills only when the settings have a mail server. */
+  mailbox: { to: string; subject: string; text: string }[];
+  cleanup(): void;
+}
+
+const indexHtml = await readFile(`${WEB_DIR}/index.html`, 'utf8').catch(() => {
+  console.error(`There is no built web app in ${WEB_DIR}. Run \`pnpm build\` first.`);
+  process.exit(1);
+});
+
+/** A new install on an empty database, as a server that has just been set up. */
+function startInstall(settings: Record<string, string> = {}): Install {
+  const fake = createFakeVexqo({
+    balance: START_BALANCE,
+    limits: { requests_per_minute: 600, max_concurrency: 4, daily_credit_cap: null },
+  });
+  seed(fake);
+
+  const test = createTestDeps(
+    {
+      APP_URL,
+      PORT: String(PORT),
+      VEXQO_API_URL: fake.url,
+      // Sign-up is limited by client address, and every browser of a test run
+      // has the same one. Each test names an address of its own in this header.
+      TRUSTED_CLIENT_ADDRESS_HEADER: CLIENT_HEADER,
+      ...settings,
+    },
+    { vexqoFetch: fake.fetch, time: instantClock() },
+  );
+  const deps = { ...test.deps, media };
+  const app = createApp(deps);
+
+  // The same two lines as the production server: files of the built web app
+  // first, and its index page for every other address that is no API path.
+  app.use('*', serveStatic({ root: WEB_DIR }));
+  app.get('*', (c, next) => (c.req.path.startsWith('/api/') ? next() : c.html(indexHtml)));
+
+  return {
+    app,
+    fake,
+    scheduler: createScheduler([accountCheckTask(deps), refreshTask(deps)]),
+    mailbox: test.mailbox,
+    cleanup: test.cleanup,
+  };
+}
+
+let install = startInstall();
+
+const server = new Hono<{ Bindings: HttpBindings }>();
+
+// Ends the install and starts a fresh one. `settings` adds to its environment.
+server.post('/e2e/reset', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { settings?: Record<string, string> };
+  install.cleanup();
+  install = startInstall(body.settings);
+  return c.json({ ok: true });
+});
+
+// Runs everything the scheduler has due, and answers when it is done.
+// `hoursAhead` runs it as if that much time had passed.
+server.post('/e2e/tick', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { hoursAhead?: number };
+  await install.scheduler.tick(Date.now() + (body.hoursAhead ?? 0) * HOUR_MS);
+  return c.json({ ok: true });
+});
+
+// Sets the credits the fake account has left.
+server.post('/e2e/balance', async (c) => {
+  const body = (await c.req.json()) as { balance: number };
+  install.fake.balance = body.balance;
+  return c.json({ ok: true, balance: install.fake.balance });
+});
+
+// The mails the install sent. Nothing is sent for real: a mail goes into this list and nowhere else.
+server.get('/e2e/mailbox', (c) =>
+  c.json({ mails: install.mailbox.map(({ to, subject, text }) => ({ to, subject, text })) }),
+);
+
+server.all('*', (c) => install.app.fetch(c.req.raw, c.env));
+
+const listener = createAdaptorServer({ fetch: server.fetch }) as Server;
+listener.listen(PORT, '127.0.0.1', () => {
+  console.log(`The browser test server listens on ${APP_URL}`);
+});
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    listener.close();
+    install.cleanup();
+    process.exit(0);
+  });
+}

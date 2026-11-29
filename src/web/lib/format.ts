@@ -1,0 +1,157 @@
+// How the web app writes dates, lengths of time, prices and counts. Dates and
+// numbers follow the browser's language and time zone.
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+
+const dayFormat = new Intl.DateTimeFormat(undefined, {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+const shortDateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+const numberFormat = new Intl.NumberFormat();
+const relativeFormat = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+
+/** The day a moment falls on in the browser's time zone, as `YYYY-MM-DD`. Two moments of one day give the same key. */
+export function dayKey(at: number): string {
+  const date = new Date(at);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+/** A day with its weekday, such as "Mon, 23 Nov 2026". */
+export function formatDay(at: number): string {
+  return dayFormat.format(at);
+}
+
+/** A date with no weekday, such as "23 Nov 2026". */
+export function formatDate(at: number): string {
+  return shortDateFormat.format(at);
+}
+
+/** The time of day, such as "09:30". */
+export function formatTime(at: number): string {
+  return timeFormat.format(at);
+}
+
+/** A date with its time of day. */
+export function formatDateTime(at: number): string {
+  return dateTimeFormat.format(at);
+}
+
+/** A day given as `YYYY-MM-DD` in UTC, written as a date. */
+export function formatUtcDay(day: string): string {
+  const at = Date.parse(`${day}T00:00:00Z`);
+  if (Number.isNaN(at)) return day;
+  return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(
+    at,
+  );
+}
+
+/** How long ago or how far ahead a moment is, such as "2 hours ago" or "in 3 days". */
+export function formatRelative(at: number, now: number): string {
+  const difference = at - now;
+  const size = Math.abs(difference);
+  if (size < MINUTE_MS) return 'just now';
+  if (size < HOUR_MS) return relativeFormat.format(Math.round(difference / MINUTE_MS), 'minute');
+  if (size < DAY_MS) return relativeFormat.format(Math.round(difference / HOUR_MS), 'hour');
+  return relativeFormat.format(Math.round(difference / DAY_MS), 'day');
+}
+
+function plural(count: number, one: string, many = `${one}s`): string {
+  return `${numberFormat.format(count)} ${count === 1 ? one : many}`;
+}
+
+/** A count with its noun, such as "1 ad" or "12 ads". */
+export function countOf(count: number, one: string, many?: string): string {
+  return plural(count, one, many);
+}
+
+/** The time between two moments in whole days, such as "17 days". Under a day it is "less than a day". */
+export function formatSpan(from: number, to: number): string {
+  const days = Math.floor(Math.max(0, to - from) / DAY_MS);
+  return days < 1 ? 'less than a day' : plural(days, 'day');
+}
+
+/** A whole number with the browser's digit grouping. */
+export function formatNumber(value: number): string {
+  return numberFormat.format(value);
+}
+
+/** A number of credits, such as "1,240 credits". */
+export function formatCredits(credits: number): string {
+  return plural(credits, 'credit');
+}
+
+/** How often a competitor is refreshed, in words. */
+export function formatInterval(hours: number): string {
+  if (hours === 24) return 'Every day';
+  if (hours === 168) return 'Every week';
+  if (hours % 24 === 0) return `Every ${hours / 24} days`;
+  return hours === 1 ? 'Every hour' : `Every ${hours} hours`;
+}
+
+/**
+ * A price as the store gives it, with its currency code, such as "USD 239.00".
+ * A price is a decimal number in text. One that is no number is shown as it came.
+ */
+export function formatPrice(amount: string | null | undefined, currency: string | null | undefined): string {
+  if (amount === null || amount === undefined || amount === '') return 'No price';
+  const value = Number(amount);
+  if (!Number.isFinite(value)) return currency ? `${amount} ${currency}` : amount;
+  if (currency) {
+    try {
+      // The code and not the symbol, because one symbol stands for several currencies.
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'code' }).format(value);
+    } catch {
+      // Not a currency code the browser knows. It is shown as text below.
+    }
+  }
+  const plain = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+  return currency ? `${plain} ${currency}` : plain;
+}
+
+/** The address when it is an http or https one, and undefined otherwise, so nothing else ever becomes a link. */
+export function safeHref(address: string | null | undefined): string | undefined {
+  if (!address) return undefined;
+  try {
+    const url = new URL(address);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The host of an address with no `www.`, for a short label. The address itself when it has none. */
+export function hostOf(address: string): string {
+  try {
+    return new URL(address).hostname.replace(/^www\./, '');
+  } catch {
+    return address;
+  }
+}
+
+/** The last part of a product address, in words, for a product whose name is not known. */
+export function productLabel(product: { name: string | null; url: string }): string {
+  if (product.name) return product.name;
+  try {
+    const handle = new URL(product.url).pathname.split('/').filter(Boolean).at(-1);
+    return handle ? handle.replace(/-/g, ' ') : product.url;
+  } catch {
+    return product.url;
+  }
+}
+
+export { DAY_MS, HOUR_MS };

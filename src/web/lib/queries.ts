@@ -1,0 +1,179 @@
+// What the web app reads from its server and how it changes it. Every read is
+// a query with a key, so a change can mark what it touched as out of date.
+
+import { infiniteQueryOptions, type QueryClient, queryOptions } from '@tanstack/react-query';
+import type {
+  AppStateResponse,
+  CompetitorAddedResponse,
+  CompetitorListResponse,
+  CompetitorPreviewResponse,
+  CompetitorResponse,
+  CreativeListResponse,
+  KeySavedResponse,
+  ProductListResponse,
+  SettingsResponse,
+  TimelineResponse,
+  UsageResponse,
+} from '../../shared/types';
+import { api } from './api';
+
+/** The signed-in user, as the sign-in service gives it. */
+export interface SessionUser {
+  id: string;
+  email: string;
+  name: string;
+}
+
+const MINUTE_MS = 60 * 1000;
+
+/**
+ * Where the install and the workspace stand. The app loads it first. It is
+ * read again every minute, because a scheduled refresh on the server can
+ * change the credit state while the page is open.
+ */
+export const appStateQuery = queryOptions({
+  queryKey: ['app-state'],
+  queryFn: ({ signal }) => api<AppStateResponse>('/api/app-state', { signal }),
+  refetchInterval: MINUTE_MS,
+});
+
+/** The session's user, or null for a visitor. Reading it also renews the session cookie. */
+export const sessionQuery = queryOptions({
+  queryKey: ['session'],
+  queryFn: async ({ signal }) => {
+    const answer = await api<{ user?: SessionUser } | null>('/api/auth/get-session', { signal });
+    return answer?.user ?? null;
+  },
+  staleTime: 5 * MINUTE_MS,
+});
+
+export const competitorsQuery = queryOptions({
+  queryKey: ['competitors'],
+  queryFn: ({ signal }) => api<CompetitorListResponse>('/api/competitors', { signal }),
+});
+
+export function competitorQuery(id: string) {
+  return queryOptions({
+    queryKey: ['competitor', id],
+    queryFn: ({ signal }) => api<CompetitorResponse>(`/api/competitors/${encodeURIComponent(id)}`, { signal }),
+  });
+}
+
+/** The timeline, page by page, the newest entries first. */
+export function timelineQuery(id: string) {
+  return infiniteQueryOptions({
+    queryKey: ['competitor', id, 'timeline'],
+    queryFn: ({ pageParam, signal }) => {
+      const cursor = pageParam === null ? '' : `?cursor=${encodeURIComponent(pageParam)}`;
+      return api<TimelineResponse>(`/api/competitors/${encodeURIComponent(id)}/timeline${cursor}`, { signal });
+    },
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.nextCursor,
+  });
+}
+
+export function creativesQuery(id: string, state?: 'live' | 'stopped') {
+  return queryOptions({
+    queryKey: ['competitor', id, 'creatives', state ?? 'all'],
+    queryFn: ({ signal }) =>
+      api<CreativeListResponse>(
+        `/api/competitors/${encodeURIComponent(id)}/creatives${state ? `?state=${state}` : ''}`,
+        { signal },
+      ),
+  });
+}
+
+export function productsQuery(id: string) {
+  return queryOptions({
+    queryKey: ['competitor', id, 'products'],
+    queryFn: ({ signal }) => api<ProductListResponse>(`/api/competitors/${encodeURIComponent(id)}/products`, { signal }),
+  });
+}
+
+export const settingsQuery = queryOptions({
+  queryKey: ['settings'],
+  queryFn: ({ signal }) => api<SettingsResponse>('/api/settings', { signal }),
+});
+
+export const usageQuery = queryOptions({
+  queryKey: ['usage'],
+  queryFn: ({ signal }) => api<UsageResponse>('/api/usage', { signal }),
+});
+
+export interface PreviewInput {
+  store?: string;
+  page?: string;
+  country: string;
+  loadStoppedCreatives: boolean;
+}
+
+/** Looks a competitor up and saves nothing. It costs a few credits. */
+export function previewCompetitor(input: PreviewInput, signal?: AbortSignal) {
+  return api<CompetitorPreviewResponse>('/api/competitors/preview', { body: input, signal });
+}
+
+export interface NewCompetitorInput {
+  store?: string;
+  pageId?: string;
+  pageName?: string;
+  pageProfileUrl?: string;
+  country: string;
+  loadStoppedCreatives: boolean;
+}
+
+export function addCompetitor(input: NewCompetitorInput) {
+  return api<CompetitorAddedResponse>('/api/competitors', { body: input });
+}
+
+export interface CompetitorChangeInput {
+  name?: string;
+  country?: string;
+  refreshIntervalHours?: number;
+  paused?: boolean;
+  store?: string;
+  pageId?: string;
+  pageName?: string;
+  pageProfileUrl?: string;
+}
+
+export function changeCompetitor(id: string, changes: CompetitorChangeInput) {
+  return api<CompetitorResponse>(`/api/competitors/${encodeURIComponent(id)}`, { method: 'PATCH', body: changes });
+}
+
+export function removeCompetitor(id: string) {
+  return api(`/api/competitors/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function changeSettings(changes: { name?: string; timeZone?: string }) {
+  return api<SettingsResponse>('/api/settings', { method: 'PATCH', body: changes });
+}
+
+export function saveKey(key: string) {
+  return api<KeySavedResponse>('/api/settings/key', { method: 'PUT', body: { key } });
+}
+
+export function removeKey() {
+  return api('/api/settings/key', { method: 'DELETE' });
+}
+
+/**
+ * Marks what a change to the watchlist touched as out of date: the list, the
+ * app state, since the first competitor ends the sample data, and the usage
+ * figures.
+ */
+export function watchlistChanged(client: QueryClient): Promise<void> {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: ['competitors'] }),
+    client.invalidateQueries({ queryKey: ['competitor'] }),
+    client.invalidateQueries({ queryKey: ['app-state'] }),
+    client.invalidateQueries({ queryKey: ['usage'] }),
+  ]).then(() => undefined);
+}
+
+/**
+ * Marks everything as out of date after the key or its account changed. The
+ * key decides whether the workspace reads its own data or the sample set.
+ */
+export function accountChanged(client: QueryClient): Promise<void> {
+  return client.invalidateQueries();
+}
