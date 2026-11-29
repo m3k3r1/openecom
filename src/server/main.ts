@@ -4,12 +4,16 @@ import { createAdaptorServer, type HttpBindings } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
 import { createApp } from './app';
+import { createAuth } from './auth/auth';
 import { openDatabase } from './db/client';
 import { loadEnv } from './env';
+import { createMailer } from './mail';
 
 const env = loadEnv();
 const database = openDatabase(env.DATA_DIR);
-const app = createApp({ env, db: database.db });
+const sendMail = env.mail && createMailer(env.mail);
+const auth = createAuth({ env, db: database.db, sendMail });
+const app = createApp({ env, db: database.db, auth, sendMail });
 // With no `createServer` option the adaptor makes a plain HTTP server.
 const server = createAdaptorServer({ fetch: app.fetch }) as Server;
 

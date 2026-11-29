@@ -1,6 +1,9 @@
 import { Hono } from 'hono';
+import { type Auth, handleAuth } from './auth/auth';
+import { type AppEnv, resolveSession } from './auth/workspace';
 import type { Database } from './db/client';
 import type { Env } from './env';
+import type { SendMail } from './mail';
 
 /**
  * What the routes and the services behind them work with. `createApp` gets
@@ -10,6 +13,10 @@ import type { Env } from './env';
 export interface AppDeps {
   env: Env;
   db: Database;
+  /** Sign-in. Make it with `createAuth` from the same settings and database. */
+  auth: Auth;
+  /** Sends one email. Undefined when the settings have no mail server. */
+  sendMail: SendMail | undefined;
 }
 
 /**
@@ -17,9 +24,17 @@ export interface AppDeps {
  * `createApp(deps).request(path)` with no network.
  */
 export function createApp(deps: AppDeps) {
-  const app = new Hono();
+  const app = new Hono<AppEnv>();
 
   app.get('/api/health', (c) => c.json({ ok: true }));
+
+  // Sign-up, sign-in, sign-out and password reset. better-auth routes the
+  // addresses below this one by itself.
+  app.on(['GET', 'POST'], '/api/auth/*', handleAuth(deps));
+
+  // Every route registered after this line can read the session. The routes
+  // above never get here, because they answer without calling the next handler.
+  app.use('/api/*', resolveSession(deps));
 
   return app;
 }

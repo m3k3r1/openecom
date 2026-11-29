@@ -5,6 +5,6 @@ import { defineConfig } from 'drizzle-kit';
 // server applies the migrations when it opens the database.
 export default defineConfig({
   dialect: 'sqlite',
-  schema: './src/server/db/schema.ts',
+  schema: ['./src/server/db/schema.ts', './src/server/db/auth-schema.ts'],
   out: './drizzle',
 });
