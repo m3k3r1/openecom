@@ -4,10 +4,12 @@ import { createAdaptorServer, type HttpBindings } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
 import { createApp } from './app';
+import { openDatabase } from './db/client';
 import { loadEnv } from './env';
 
 const env = loadEnv();
-const app = createApp();
+const database = openDatabase(env.DATA_DIR);
+const app = createApp({ env, db: database.db });
 // With no `createServer` option the adaptor makes a plain HTTP server.
 const server = createAdaptorServer({ fetch: app.fetch }) as Server;
 
@@ -44,3 +46,10 @@ if (process.env.NODE_ENV === 'production') {
 server.listen(env.PORT, () => {
   console.log(`Listening on port ${env.PORT}. The app's address is ${env.APP_URL}`);
 });
+
+// Closing the database folds its write-ahead log back into the database file.
+// A signal ends the process without the 'exit' event, so each one exits by hand.
+process.once('exit', () => database.close());
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => process.exit(0));
+}

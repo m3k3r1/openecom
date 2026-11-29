@@ -168,7 +168,16 @@ export function collectNames(root: string, routePaths: string[]): CodeName[] {
 
 async function main() {
   const { createApp } = await import('../src/server/app');
-  const routePaths = [...new Set(createApp().routes.map((route) => route.path))];
+  const { createTestDeps } = await import('../test/helpers');
+  // The route paths come from a built app, and an app needs its dependencies.
+  // The ones the tests use will do, because no route is called here.
+  const { deps, cleanup } = createTestDeps();
+  let routePaths: string[];
+  try {
+    routePaths = [...new Set(createApp(deps).routes.map((route) => route.path))];
+  } finally {
+    cleanup();
+  }
 
   const names = collectNames(process.cwd(), routePaths);
   const violations = findViolations(names).sort((a, b) => a.file.localeCompare(b.file));
