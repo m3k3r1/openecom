@@ -28,7 +28,7 @@ function sameOrigin(origin: string, own: string): boolean {
   }
 }
 
-export function mcpRoutes(deps: Pick<AppDeps, 'db' | 'env' | 'vexqo'>) {
+export function mcpRoutes(deps: Pick<AppDeps, 'db' | 'env' | 'vexqo' | 'billing'>) {
   const ownOrigin = new URL(deps.env.APP_URL).origin;
 
   // One handler for the whole server. It makes a new MCP server for every

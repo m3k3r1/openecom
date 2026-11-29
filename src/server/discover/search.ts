@@ -35,7 +35,7 @@ const MAX_CURSOR_CHARACTERS = 4200;
 const COUNTRY = /^(?:all|[a-z]{2})$/i;
 
 /** The reasons this file turns a request down. Each is a code of the API. */
-export type DiscoverErrorCode = Extract<ApiErrorCode, 'INVALID_REQUEST' | 'KEY_MISSING'>;
+export type DiscoverErrorCode = Extract<ApiErrorCode, 'INVALID_REQUEST' | 'KEY_MISSING' | 'SUBSCRIPTION_REQUIRED'>;
 
 /** A request the user can put right. The message is written for the user. */
 export class DiscoverError extends Error {
@@ -168,8 +168,9 @@ function groupByPage(db: Database, workspaceId: string, creatives: Creative[]): 
  * by page.
  *
  * Throws a `DiscoverError` for input the user can put right, including a
- * workspace with no data source key, and the client's own errors, such as
- * `OutOfCreditsError` and `KeyRefusedError`, for a request that failed.
+ * workspace with no data source key and a hosted one with no subscription,
+ * and the client's own errors, such as `OutOfCreditsError` and
+ * `KeyRefusedError`, for a request that failed.
  */
 export async function searchByKeyword(
   deps: DiscoverDeps,
@@ -182,7 +183,9 @@ export async function searchByKeyword(
   const context: RequestContext = { workspaceId, actor };
   const provided = deps.vexqo.clientFor(context);
   if (!provided.ok) {
-    throw new DiscoverError('KEY_MISSING', `No ${dataSourceName} API key is set, so nothing can be searched.`);
+    throw provided.reason === 'not_subscribed'
+      ? new DiscoverError('SUBSCRIPTION_REQUIRED', 'Searching needs an active subscription.')
+      : new DiscoverError('KEY_MISSING', `No ${dataSourceName} API key is set, so nothing can be searched.`);
   }
   const { client } = provided;
 

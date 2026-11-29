@@ -12,9 +12,10 @@ import { Check, ImageOff, Plus } from 'lucide-react';
 import { useState } from 'react';
 import type { DiscoverCreative, DiscoverGroup } from '../../shared/types';
 import { cn } from '../lib/cn';
+import { useCreditRate } from '../lib/billing';
 import { countryName } from '../lib/countries';
 import { type DiscoverResults, SEARCH_CREDITS, type SearchProblem } from '../lib/discover';
-import { countOf, formatCredits, formatDate, formatNumber, formatSpan, safeHref } from '../lib/format';
+import { countOf, formatCreditCost, formatCredits, formatDate, formatNumber, formatSpan, safeHref } from '../lib/format';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 import { Button, buttonVariants } from './ui/button';
 import { TableCard } from './ui/table';
@@ -185,6 +186,8 @@ export function DiscoverResultsCard({
   onLoadMore: () => void;
 }) {
   const now = Date.now();
+  // On a server that bills the account, the cost of the next ads comes with its dollar amount.
+  const rate = useCreditRate();
   const total = results.groups.reduce((sum, group) => sum + group.creatives.length, 0);
   const competitorOf = (group: DiscoverGroup) =>
     trackedPages ? (trackedPages.get(group.page.id) ?? null) : group.tracked ? group.competitorId : null;
@@ -222,7 +225,7 @@ export function DiscoverResultsCard({
             <Button variant="outline" size="sm" pending={loadingMore} blockedReason={blocked} onClick={onLoadMore}>
               Load more
             </Button>
-            <span className="text-xs text-muted-foreground">{formatCredits(SEARCH_CREDITS)} for the next ads</span>
+            <span className="text-xs text-muted-foreground">{formatCreditCost(SEARCH_CREDITS, rate)} for the next ads</span>
           </>
         )}
       </div>

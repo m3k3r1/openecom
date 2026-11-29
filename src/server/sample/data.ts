@@ -23,8 +23,10 @@ import type {
   ProductState,
   ProductSummary,
   TimelineEntry,
+  TimelineEventType,
   TimelineResponse,
   TrackedProduct,
+  WeekCounts,
 } from '../../shared/types';
 import type { AppDeps } from '../app';
 import { competitor } from '../db/schema';
@@ -646,7 +648,26 @@ function buildProduct(
   return { summary, changes };
 }
 
-function buildStore(spec: StoreSpec, clock: Clock): BuiltStore {
+// The same numbers as the reader of real competitors works with.
+const WEEK_MS = 7 * DAY_MS;
+const NEWEST_CREATIVES = 5;
+
+/**
+ * What a set of timeline entries holds for the 7 days before `now`, by the
+ * rule the watchlist of a workspace counts by: by the day a change happened,
+ * and with what a first load recorded left out.
+ */
+export function weekCountsOf(entries: TimelineEntry[], now: number): WeekCounts {
+  const thisWeek = entries.filter((entry) => !entry.isBaseline && entry.happenedAt >= now - WEEK_MS);
+  const found = (...types: TimelineEventType[]) => thisWeek.filter((entry) => types.includes(entry.type)).length;
+  return {
+    started: found('creative_started'),
+    stopped: found('creative_stopped'),
+    productChanges: found('price_changed', 'availability_changed'),
+  };
+}
+
+function buildStore(spec: StoreSpec, clock: Clock, now: number): BuiltStore {
   const id = sampleIdOf(spec);
   const firstLoad = clock.refresh(spec.watchedDays);
   const lastRefresh = clock.refresh(0);
@@ -772,6 +793,9 @@ function buildStore(spec: StoreSpec, clock: Clock): BuiltStore {
     .map((draft, index): TimelineEntry => ({ id: `${id}-event-${String(index + 1).padStart(2, '0')}`, ...draft }))
     .reverse();
 
+  // The counts follow from the creatives and the entries above, by the rule the watchlist of a workspace has.
+  const live = creatives.filter((creative) => creative.state === 'live');
+
   const summary: CompetitorSummary = {
     id,
     name: spec.name,
@@ -790,6 +814,14 @@ function buildStore(spec: StoreSpec, clock: Clock): BuiltStore {
     // The store was added two minutes before its first load ran.
     createdAt: firstLoad - 2 * 60 * 1000,
     isSample: true,
+    liveCreatives: live.length,
+    lastWeek: weekCountsOf(events, now),
+    newestCreatives: live.slice(0, NEWEST_CREATIVES).map((creative) => ({
+      id: creative.id,
+      title: creative.title,
+      text: creative.text,
+      media: creative.media[0] ?? null,
+    })),
   };
   const detail: CompetitorDetail = {
     ...summary,
@@ -810,8 +842,8 @@ export interface SampleData {
   /** The three sample competitors, by name. */
   listCompetitors(): CompetitorSummary[];
   getCompetitor(id: string): CompetitorDetail | null;
-  /** The whole timeline on one page, the newest entries first. */
-  listTimeline(id: string): TimelineResponse | null;
+  /** The whole timeline on one page, the newest entries first. With a `kind`, only its entries of that type. */
+  listTimeline(id: string, kind?: TimelineEventType): TimelineResponse | null;
   listCreatives(id: string, state?: 'live' | 'stopped'): CreativeSummary[] | null;
   listProducts(id: string): TrackedProduct[] | null;
 }
@@ -823,7 +855,7 @@ export interface SampleData {
  */
 export function sampleData(now: number): SampleData {
   const clock = clockAt(now);
-  const stores = new Map(STORES.map((spec) => [sampleIdOf(spec), buildStore(spec, clock)]));
+  const stores = new Map(STORES.map((spec) => [sampleIdOf(spec), buildStore(spec, clock, now)]));
 
   return {
     listCompetitors: () =>
@@ -831,9 +863,11 @@ export function sampleData(now: number): SampleData {
         .map((store) => store.summary)
         .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase())),
     getCompetitor: (id) => stores.get(id)?.detail ?? null,
-    listTimeline(id) {
+    listTimeline(id, kind) {
       const store = stores.get(id);
-      return store ? { events: store.events, nextCursor: null } : null;
+      if (!store) return null;
+      const events = kind === undefined ? store.events : store.events.filter((entry) => entry.type === kind);
+      return { events, nextCursor: null };
     },
     listCreatives(id, state) {
       const creatives = stores.get(id)?.creatives;

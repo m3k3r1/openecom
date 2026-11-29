@@ -229,6 +229,45 @@ describe('the timeline', () => {
     expect(screen.getByRole('img', { name: 'Video not stored' }).dataset.mediaState).toBe('not_stored');
   });
 
+  it('shows the kind it is narrowed to and reports the choice of another, without filtering by itself', () => {
+    const picked: string[] = [];
+    render(
+      <Timeline
+        now={NOW}
+        kind="price_changed"
+        onKindChange={(kind) => picked.push(kind)}
+        // The one who renders it reads the entries of the kind, so every entry given is shown.
+        entries={[priceEntry('price-drop', day(26)), creativeEntry('still-here', 'creative_started', day(25))]}
+      />,
+    );
+
+    expect(screen.getByRole('combobox', { name: 'Show' }).textContent).toContain('Price changes');
+    expect(document.querySelectorAll('[data-slot="timeline-entry"]')).toHaveLength(2);
+    expect(document.querySelector('[data-slot="timeline-count"]')?.textContent).toBe('2 entries');
+    expect(picked).toEqual([]);
+  });
+
+  it('says that the timeline has no entry of the kind when it is narrowed and empty, and offers all changes', () => {
+    const picked: string[] = [];
+    render(<Timeline now={NOW} kind="availability_changed" onKindChange={(kind) => picked.push(kind)} entries={[]} />);
+
+    expect(screen.getByText('No entries of this kind')).toBeTruthy();
+    expect(screen.getByText(/The filter is set to "Availability changes", and the timeline has no such entry\./)).toBeTruthy();
+    // The words are about the whole timeline, so nothing speaks of the entries loaded so far.
+    expect(document.body.textContent).not.toContain('loaded so far');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show all changes' }));
+    expect(picked).toEqual(['all']);
+  });
+
+  it('marks its entries as on their way out while those of a newly picked kind load', () => {
+    render(
+      <Timeline now={NOW} kind="price_changed" onKindChange={() => {}} changingKind entries={[priceEntry('p', day(26))]} />,
+    );
+
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+  });
+
   it('sorts the entries newest first and counts those of the first load apart', () => {
     const grouped = groupTimeline([
       priceEntry('b', day(26, 9)),

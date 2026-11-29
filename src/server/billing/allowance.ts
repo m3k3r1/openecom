@@ -152,6 +152,9 @@ function balanceGrew(tx: Database, workspaceId: string, balanceMicros: number, r
   accountAnswered(tx, workspaceId, { balance: creditsFor(balanceMicros, rate) }, now);
 }
 
+/** What a hosted account is told when its allowance and its top-ups do not cover a request. */
+export const BALANCE_SHORT = 'The allowance and the top-up balance of this account do not cover this request.';
+
 /**
  * The balance of a hosted workspace does not cover the most a request can
  * cost, so the request was not sent and cost nothing. It is the hosted form

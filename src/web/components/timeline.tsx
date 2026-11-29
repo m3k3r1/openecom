@@ -2,6 +2,10 @@
 // the newest day first. The entries of the first load are what was there
 // before the app started to watch, so they sit under one group at the end and
 // do not crowd out the changes a refresh found.
+//
+// The timeline can be narrowed to one kind of entry. The page that shows it
+// holds the choice and asks the server for the entries of that kind, so the
+// choice covers the whole history and not only the pages read so far.
 
 import {
   ArrowDown,
@@ -77,7 +81,8 @@ export function groupTimeline(entries: TimelineEntry[]): GroupedTimeline {
   };
 }
 
-type KindFilter = 'all' | TimelineEventType;
+/** What a timeline is narrowed to: every entry, or the entries of one kind. */
+export type KindFilter = 'all' | TimelineEventType;
 
 const KIND_LABELS: Record<KindFilter, string> = {
   all: 'All changes',
@@ -297,28 +302,38 @@ function Day({
 }
 
 export interface TimelineProps {
-  /** The entries loaded so far, in any order. */
+  /** The entries loaded so far, in any order. With a `kind` other than `all`, they are of that kind already. */
   entries: TimelineEntry[];
   /** The time the run of a live ad is counted to, in milliseconds since 1970. */
   now: number;
+  /** What the entries are narrowed to. The one who renders the timeline reads the entries of that kind. */
+  kind?: KindFilter;
+  /** Called with the kind the user picks. Without it the choice is not shown. */
+  onKindChange?: (kind: KindFilter) => void;
+  /** True while the entries of a newly picked kind are on their way, and the ones shown are of the kind before. */
+  changingKind?: boolean;
   /** Whether the server has a page after the ones loaded. */
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => void;
 }
 
-export function Timeline({ entries, now, hasMore = false, loadingMore = false, onLoadMore }: TimelineProps) {
-  const [kind, setKind] = useState<KindFilter>('all');
+export function Timeline({
+  entries,
+  now,
+  kind = 'all',
+  onKindChange,
+  changingKind = false,
+  hasMore = false,
+  loadingMore = false,
+  onLoadMore,
+}: TimelineProps) {
   const [baselineOpen, setBaselineOpen] = useState(false);
   const [opened, setOpened] = useState<CreativeSummary | null>(null);
   const baselineId = useId();
 
-  const shown = useMemo(
-    () => (kind === 'all' ? entries : entries.filter((entry) => entry.type === kind)),
-    [entries, kind],
-  );
-  const grouped = useMemo(() => groupTimeline(shown), [shown]);
-  const empty = shown.length === 0;
+  const grouped = useMemo(() => groupTimeline(entries), [entries]);
+  const empty = entries.length === 0;
 
   const loadMore =
     hasMore && onLoadMore ? (
@@ -334,28 +349,33 @@ export function Timeline({ entries, now, hasMore = false, loadingMore = false, o
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-3">
-          <Select value={kind} onValueChange={(value) => setKind(value as KindFilter)}>
-            <SelectTrigger size="sm" aria-label="Show">
-              <ListFilter className="text-muted-foreground" aria-hidden />
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="start">
-              {(Object.keys(KIND_LABELS) as KindFilter[]).map((value) => (
-                <SelectItem key={value} value={value}>
-                  {KIND_LABELS[value]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <span className="text-sm text-muted-foreground">
-            {countOf(shown.length, 'entry', 'entries')}
+          {onKindChange ? (
+            <Select value={kind} onValueChange={(value) => onKindChange(value as KindFilter)}>
+              <SelectTrigger size="sm" aria-label="Show">
+                <ListFilter className="text-muted-foreground" aria-hidden />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="start">
+                {(Object.keys(KIND_LABELS) as KindFilter[]).map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {KIND_LABELS[value]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
+          <span data-slot="timeline-count" className="text-sm text-muted-foreground">
+            {countOf(entries.length, 'entry', 'entries')}
             {hasMore ? ' loaded' : ''}
           </span>
         </div>
       </div>
 
       {/* Every row ends on a line. The last one would double the card's own border, so it is pulled under it. */}
-      <div className="-mb-px flex flex-col">
+      <div
+        aria-busy={changingKind || undefined}
+        className={cn('-mb-px flex flex-col transition-opacity', changingKind && 'opacity-60')}
+      >
         {empty ? (
           kind === 'all' ? (
             <EmptyState
@@ -368,15 +388,14 @@ export function Timeline({ entries, now, hasMore = false, loadingMore = false, o
             <EmptyState
               kind="filtered"
               variant="plain"
-              title={hasMore ? 'None among the entries loaded so far' : 'No entries of this kind'}
-              description={`The filter is set to "${KIND_LABELS[kind]}".`}
+              title="No entries of this kind"
+              description={`The filter is set to "${KIND_LABELS[kind]}", and the timeline has no such entry.`}
               action={
-                <div className="flex flex-wrap justify-center gap-2">
-                  <Button variant="outline" size="sm" onClick={() => setKind('all')}>
+                onKindChange ? (
+                  <Button variant="outline" size="sm" onClick={() => onKindChange('all')}>
                     Show all changes
                   </Button>
-                  {loadMore}
-                </div>
+                ) : null
               }
             />
           )

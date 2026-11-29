@@ -1,56 +1,19 @@
 // One competitor on the watchlist: its name, its store and page, how many ads
 // it runs now, what changed in the last seven days, when it was last
-// refreshed, and its state.
+// refreshed, and its state. Everything it shows comes with the watchlist
+// itself, so a card asks the server for nothing.
 
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useEffect, useRef } from 'react';
-import type { CompetitorSummary, TimelineEntry } from '../../shared/types';
-import { problemMessage } from '../lib/api';
-import { DAY_MS, formatNumber, formatRelative } from '../lib/format';
-import { creativesQuery, timelineQuery } from '../lib/queries';
+import type { CompetitorSummary } from '../../shared/types';
+import { formatNumber, formatRelative } from '../lib/format';
 import { CompetitorBadges, isOnFirstLoad, staleSentence } from './competitor-state';
 import { CreativeMedia, creativeName } from './creative-card';
-import { Skeleton } from './ui/skeleton';
 
-const WEEK_MS = 7 * DAY_MS;
-const FIRST_LOAD_POLL_MS = 5000;
-
-export interface WeekChanges {
-  started: number;
-  stopped: number;
-  productChanges: number;
-  /** True when the entries given may not hold the whole week, so each count is a least. */
-  atLeast: boolean;
-}
-
-/**
- * Counts what a refresh found in the seven days before `now`, from the newest
- * page of a timeline. The entries of a first load are left out: they are what
- * was there before, and no change.
- */
-export function weekChanges(entries: TimelineEntry[], hasOlderPage: boolean, now: number): WeekChanges {
-  const since = now - WEEK_MS;
-  const recent = entries.filter((entry) => entry.happenedAt >= since);
-  const changes = recent.filter((entry) => !entry.isBaseline);
-  return {
-    started: changes.filter((entry) => entry.type === 'creative_started').length,
-    stopped: changes.filter((entry) => entry.type === 'creative_stopped').length,
-    productChanges: changes.filter(
-      (entry) => entry.type === 'price_changed' || entry.type === 'availability_changed',
-    ).length,
-    // The page ends inside the week, so the page after it can hold more of the week.
-    atLeast: hasOlderPage && recent.length === entries.length,
-  };
-}
-
-function Stat({ label, value }: { label: string; value: string | null }) {
+function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div className="flex min-w-0 flex-col justify-end">
       <dt className="text-xs leading-tight text-muted-foreground">{label}</dt>
-      <dd className="mt-1 text-xl leading-7 font-semibold tabular-nums">
-        {value === null ? <Skeleton className="my-1 h-5 w-8" /> : value}
-      </dd>
+      <dd className="mt-1 text-xl leading-7 font-semibold tabular-nums">{formatNumber(value)}</dd>
     </div>
   );
 }
@@ -70,35 +33,10 @@ function refreshLine(competitor: CompetitorSummary, now: number): string {
 }
 
 export function CompetitorCard({ competitor, now }: { competitor: CompetitorSummary; now: number }) {
-  const hasCreatives = competitor.state !== 'needs_page';
+  // While the first load runs, the watchlist is read again and the card shows what is stored so far.
   const loading = isOnFirstLoad(competitor);
-  // While the first load runs, the card reads again what it has stored so far.
-  const live = useQuery({
-    ...creativesQuery(competitor.id, 'live'),
-    enabled: hasCreatives,
-    refetchInterval: loading ? FIRST_LOAD_POLL_MS : false,
-  });
-  const timeline = useInfiniteQuery({ ...timelineQuery(competitor.id), enabled: hasCreatives });
-
-  // What the card read while the load ran is from before its end, so it reads once more when the load is over.
-  const wasLoading = useRef(loading);
-  const refetchLive = live.refetch;
-  const refetchTimeline = timeline.refetch;
-  useEffect(() => {
-    if (wasLoading.current && !loading) {
-      void refetchLive();
-      void refetchTimeline();
-    }
-    wasLoading.current = loading;
-  }, [loading, refetchLive, refetchTimeline]);
-
-  const firstPage = timeline.data?.pages[0];
-  const week = firstPage ? weekChanges(firstPage.events, firstPage.nextCursor !== null, now) : null;
-  const count = (value: number | undefined) =>
-    value === undefined ? null : `${formatNumber(value)}${week?.atLeast ? '+' : ''}`;
-  const failed = live.isError || timeline.isError;
   const stale = staleSentence(competitor);
-  const thumbs = (live.data?.creatives ?? []).slice(0, 5);
+  const { lastWeek, newestCreatives } = competitor;
 
   return (
     <article
@@ -136,23 +74,17 @@ export function CompetitorCard({ competitor, now }: { competitor: CompetitorSumm
           </p>
         ) : (
           <>
-            <dl className="grid grid-cols-4 gap-x-4">
-              <Stat label="Live ads" value={live.data ? formatNumber(live.data.creatives.length) : null} />
-              <Stat label="Started" value={count(week?.started)} />
-              <Stat label="Stopped" value={count(week?.stopped)} />
-              <Stat label="Product changes" value={count(week?.productChanges)} />
+            <dl data-slot="competitor-counts" className="grid grid-cols-4 gap-x-4">
+              <Stat label="Live ads" value={competitor.liveCreatives} />
+              <Stat label="Started" value={lastWeek.started} />
+              <Stat label="Stopped" value={lastWeek.stopped} />
+              <Stat label="Product changes" value={lastWeek.productChanges} />
               <p className="col-span-3 col-start-2 mt-1 border-t border-border pt-1 text-xs text-muted-foreground">
                 In the last 7 days
               </p>
             </dl>
 
-            {failed ? (
-              <p role="alert" className="text-destructive">
-                {problemMessage(live.error ?? timeline.error)}
-              </p>
-            ) : loading && thumbs.length === 0 ? (
-              <p className="text-muted-foreground">Its ads are being loaded for the first time.</p>
-            ) : thumbs.length > 0 ? (
+            {newestCreatives.length > 0 ? (
               <Link
                 to="/competitors/$competitorId"
                 params={{ competitorId: competitor.id }}
@@ -160,23 +92,19 @@ export function CompetitorCard({ competitor, now }: { competitor: CompetitorSumm
                 aria-label={`Live ads of ${competitor.name}`}
                 className="grid grid-cols-5 gap-2 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               >
-                {thumbs.map((creative) => (
+                {newestCreatives.map((creative) => (
                   <CreativeMedia
                     key={creative.id}
-                    item={creative.media[0]}
+                    item={creative.media ?? undefined}
                     alt={`Ad image: ${creativeName(creative)}`}
                     className="aspect-square w-full rounded-md border border-border"
                   />
                 ))}
               </Link>
-            ) : live.data ? (
-              <p className="text-muted-foreground">No ad is running now.</p>
             ) : (
-              <div className="grid grid-cols-5 gap-2">
-                {[0, 1, 2, 3, 4].map((index) => (
-                  <Skeleton key={index} className="aspect-square w-full" />
-                ))}
-              </div>
+              <p className="text-muted-foreground">
+                {loading ? 'Its ads are being loaded for the first time.' : 'No ad is running now.'}
+              </p>
             )}
           </>
         )}

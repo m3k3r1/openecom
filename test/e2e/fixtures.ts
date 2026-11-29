@@ -53,6 +53,28 @@ export async function saveKey(page: Page): Promise<void> {
   await send(page, 'put', '/api/settings/key', { key: FAKE_API_KEY });
 }
 
+/** An account of the hosted version. The install takes any number of them. */
+export const MEMBER = { name: 'Store Owner', email: 'owner@example.test', password: 'a long test password' };
+
+/**
+ * Starts the install again as the hosted version with billing, on the fake
+ * payment provider, and signs a new account up. The page's browser is signed
+ * in afterwards, with no subscription.
+ */
+export async function startHostedAccount(page: Page, settings: Record<string, string> = {}): Promise<void> {
+  await control(page.request, 'reset', { hostedBilling: true, settings });
+  await send(page, 'post', '/api/auth/sign-up/email', MEMBER);
+}
+
+/**
+ * Subscribes the signed-in account to a tier: the fake payment provider
+ * reports the invoice as paid, and the event is delivered. The first tier of
+ * the test plan when none is named.
+ */
+export async function subscribe(page: Page, tierId?: string): Promise<void> {
+  await control(page.request, 'billing/invoice', { tierId });
+}
+
 /** Signs the page's browser out, so it is a visitor again. */
 export async function signOut(page: Page): Promise<void> {
   await send(page, 'post', '/api/auth/sign-out', {});

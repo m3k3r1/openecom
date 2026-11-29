@@ -8,7 +8,8 @@ import { Info } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import type { CompetitorDetail } from '../../shared/types';
 import { problemMessage } from '../lib/api';
-import { formatCredits, formatInterval } from '../lib/format';
+import { useCreditRate } from '../lib/billing';
+import { formatCreditCost, formatInterval } from '../lib/format';
 import {
   type CompetitorChangeInput,
   changeCompetitor,
@@ -58,6 +59,8 @@ export function CompetitorSettings({ competitor }: { competitor: CompetitorDetai
   // What a refresh costs comes with the usage figures. A sample competitor has none.
   const usage = useQuery({ ...usageQuery, enabled: !sample });
   const cost = usage.data?.competitors.find((one) => one.id === competitor.id);
+  // On a server that bills the account, a number of credits comes with its dollar amount.
+  const rate = useCreditRate();
 
   async function change(what: string, changes: CompetitorChangeInput): Promise<boolean> {
     setPending(what);
@@ -112,7 +115,7 @@ export function CompetitorSettings({ competitor }: { competitor: CompetitorDetai
           label="Schedule"
           hint={
             cost
-              ? `About ${formatCredits(cost.perRun)} a refresh, which is ${formatCredits(Math.round((cost.perRun * HOURS_IN_30_DAYS) / competitor.refreshIntervalHours))} a month at this schedule.`
+              ? `About ${formatCreditCost(cost.perRun, rate)} a refresh, which is ${formatCreditCost(Math.round((cost.perRun * HOURS_IN_30_DAYS) / competitor.refreshIntervalHours), rate)} a month at this schedule.`
               : 'How often its ads and products are read again.'
           }
         >

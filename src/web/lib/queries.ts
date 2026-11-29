@@ -15,6 +15,7 @@ import type {
   KeySavedResponse,
   ProductListResponse,
   SettingsResponse,
+  TimelineEventType,
   TimelineResponse,
   UsageResponse,
 } from '../../shared/types';
@@ -62,13 +63,20 @@ export function competitorQuery(id: string) {
   });
 }
 
-/** The timeline, page by page, the newest entries first. */
-export function timelineQuery(id: string) {
+/**
+ * The timeline, page by page, the newest entries first. With a `kind` it is
+ * the entries of that kind alone, which the server picks out of the whole
+ * timeline and not out of the pages read so far.
+ */
+export function timelineQuery(id: string, kind?: TimelineEventType) {
   return infiniteQueryOptions({
-    queryKey: ['competitor', id, 'timeline'],
+    queryKey: ['competitor', id, 'timeline', kind ?? 'all'],
     queryFn: ({ pageParam, signal }) => {
-      const cursor = pageParam === null ? '' : `?cursor=${encodeURIComponent(pageParam)}`;
-      return api<TimelineResponse>(`/api/competitors/${encodeURIComponent(id)}/timeline${cursor}`, { signal });
+      const query = new URLSearchParams();
+      if (kind !== undefined) query.set('kind', kind);
+      if (pageParam !== null) query.set('cursor', pageParam);
+      const asked = query.size > 0 ? `?${query}` : '';
+      return api<TimelineResponse>(`/api/competitors/${encodeURIComponent(id)}/timeline${asked}`, { signal });
     },
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,

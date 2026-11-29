@@ -41,6 +41,7 @@ import type {
 } from '../../shared/types';
 import type { AppDeps } from '../app';
 import { type AgentIdentity, type TokenBudget, TokenSpendError, tokenBudget } from '../auth/tokens';
+import { BALANCE_SHORT, BalanceUsedUpError } from '../billing/allowance';
 import { type Database, writeTransaction } from '../db/client';
 import { competitor, workspace } from '../db/schema';
 import { DiscoverError, SEARCH_PAGE_SIZE, searchByKeyword } from '../discover/search';
@@ -58,7 +59,7 @@ import { listTimeline, parseTimelineCursor } from '../tracker/timeline';
 import { KeyRefusedError, OutOfCreditsError, VexqoError } from '../vexqo/errors';
 import type { Actor } from '../vexqo/types';
 
-export type ToolDeps = Pick<AppDeps, 'db' | 'vexqo'>;
+export type ToolDeps = Pick<AppDeps, 'db' | 'vexqo' | 'env' | 'billing'>;
 
 /** The most changes one answer of `list_changes` holds. */
 export const CHANGES_CAP = 100;
@@ -316,6 +317,7 @@ export type RefusalReason =
   | 'invalid_request'
   | 'key_missing'
   | 'key_refused'
+  | 'subscription_required'
   | 'out_of_credits'
   | 'page_not_found'
   | 'nothing_to_match'
@@ -484,8 +486,8 @@ function readerFor({ db, vexqo }: ToolDeps, workspaceId: string, now: number): R
   }
   return {
     sample: false,
-    competitors: () => listCompetitors(db, workspaceId),
-    competitor: (id) => getCompetitor(db, workspaceId, id),
+    competitors: () => listCompetitors(db, workspaceId, now),
+    competitor: (id) => getCompetitor(db, workspaceId, id, now),
     liveCreatives: (id) => listCreatives(db, workspaceId, id, 'live'),
     products: (id) => listProducts(db, workspaceId, id),
     timelineSince(id, since, max) {
@@ -532,8 +534,16 @@ function overTheLimit(budget: TokenBudget, needed: number): CallToolResult {
   );
 }
 
-/** What to answer for an error that a tool's request ended on. Null for an error that is a fault of the server. */
-function refusalOf(error: unknown): CallToolResult | null {
+// On the hosted version the key and its account at the data source are the
+// operator's. An agent there is told that the data source could not answer,
+// and never about a key or about the credits of that account.
+const SOURCE_FAILED = `${dataSourceName} could not answer the request. Try again later.`;
+
+/**
+ * What to answer for an error that a tool's request ended on. Null for an
+ * error that is a fault of the server. `hosted` is true on the hosted version.
+ */
+function refusalOf(error: unknown, hosted: boolean): CallToolResult | null {
   if (error instanceof TokenSpendError) {
     if (error.reason === 'not_allowed') {
       return refusal('token_may_not_spend', 'This token may not spend credits: it was revoked or is read-only.');
@@ -547,18 +557,29 @@ function refusalOf(error: unknown): CallToolResult | null {
     );
   }
   if (error instanceof CompetitorError || error instanceof DiscoverError) {
+    // The key that is missing on the hosted version is the operator's.
+    if (hosted && error.code === 'KEY_MISSING') return refusal('data_source_failed', SOURCE_FAILED);
     const reasons: Partial<Record<typeof error.code, RefusalReason>> = {
       INVALID_REQUEST: 'invalid_request',
       KEY_MISSING: 'key_missing',
+      SUBSCRIPTION_REQUIRED: 'subscription_required',
       PAGE_NOT_FOUND: 'page_not_found',
       NOTHING_TO_MATCH: 'nothing_to_match',
     };
-    return refusal(reasons[error.code] ?? 'invalid_request', error.message);
+    const message =
+      error.code === 'SUBSCRIPTION_REQUIRED'
+        ? `${error.message} Nothing was done. The user subscribes on the billing page of the app.`
+        : error.message;
+    return refusal(reasons[error.code] ?? 'invalid_request', message);
   }
-  if (error instanceof KeyRefusedError) {
+  if (error instanceof BalanceUsedUpError) {
+    // The numbers are the workspace's own: what the request can cost, and what its balance pays for.
+    return refusal('out_of_credits', BALANCE_SHORT, { creditsNeeded: error.needed, balance: error.balance });
+  }
+  if (error instanceof KeyRefusedError && !hosted) {
     return refusal('key_refused', `${dataSourceName} refused the workspace's API key. The user has to check it.`);
   }
-  if (error instanceof OutOfCreditsError) {
+  if (error instanceof OutOfCreditsError && !hosted) {
     return refusal('out_of_credits', `The ${dataSourceName} account has too few credits for this request.`, {
       creditsNeeded: error.needed,
       balance: error.balance,
@@ -566,7 +587,7 @@ function refusalOf(error: unknown): CallToolResult | null {
   }
   if (error instanceof VexqoError) {
     // What the data source said is not passed on: the agent can do nothing with it.
-    return refusal('data_source_failed', `${dataSourceName} could not answer the request. Try again later.`);
+    return refusal('data_source_failed', SOURCE_FAILED);
   }
   return null;
 }
@@ -576,11 +597,15 @@ function refusalOf(error: unknown): CallToolResult | null {
  * error nobody expected is logged, and the agent gets a sentence that names
  * nothing of the server's inside.
  */
-async function handled(tool: string, run: () => CallToolResult | Promise<CallToolResult>): Promise<CallToolResult> {
+async function handledIn(
+  tool: string,
+  hosted: boolean,
+  run: () => CallToolResult | Promise<CallToolResult>,
+): Promise<CallToolResult> {
   try {
     return await run();
   } catch (error) {
-    const known = refusalOf(error);
+    const known = refusalOf(error, hosted);
     if (known) return known;
     console.error(`The agent tool ${tool} failed.`, error);
     return refusal('failed', 'The tool failed on the server. Try again later.');
@@ -627,6 +652,9 @@ export function registerTools(server: McpServer, deps: ToolDeps, agent: AgentIde
   const { db, vexqo } = deps;
   const { workspaceId, tokenId } = agent;
   const actor: Actor = { kind: 'token', tokenId };
+  const hosted = deps.env.APP_MODE === 'hosted';
+  const handled = (tool: string, run: () => CallToolResult | Promise<CallToolResult>) =>
+    handledIn(tool, hosted, run);
 
   const readOnly = () =>
     refusal(
@@ -761,14 +789,20 @@ export function registerTools(server: McpServer, deps: ToolDeps, agent: AgentIde
         const sample = readsSampleData({ db, vexqo }, workspaceId);
         const budget = tokenBudget(db, workspaceId, tokenId, now);
 
+        const STAYS = 'What the app holds stays readable and may be out of date.';
+        // On the hosted version neither the key nor the account at the data source is the workspace's.
+        const sourceDown = `${dataSourceName} does not answer for this server, so refreshes are stopped. ${STAYS}`;
         const notes: Record<CreditState, string | null> = {
           ok: null,
-          key_refused:
-            `${dataSourceName} refused the workspace's API key, so refreshes are stopped. What the app holds ` +
-            'stays readable and may be out of date.',
-          out_of_credits:
-            `The ${dataSourceName} account has too few credits, so refreshes are stopped. What the app holds ` +
-            'stays readable and may be out of date.',
+          key_refused: hosted
+            ? sourceDown
+            : `${dataSourceName} refused the workspace's API key, so refreshes are stopped. ${STAYS}`,
+          out_of_credits: deps.billing
+            ? `The allowance and the top-up balance of the account do not cover a refresh, so refreshes are ` +
+              `stopped. The user tops up on the billing page of the app. ${STAYS}`
+            : hosted
+              ? sourceDown
+              : `The ${dataSourceName} account has too few credits, so refreshes are stopped. ${STAYS}`,
         };
         return answer({
           creditState: standing.creditState,
@@ -902,7 +936,7 @@ export function registerTools(server: McpServer, deps: ToolDeps, agent: AgentIde
 
         const tracked = () => {
           const id = competitorOfPage(db, workspaceId, page.id);
-          const found = id === null ? null : getCompetitor(db, workspaceId, id);
+          const found = id === null ? null : getCompetitor(db, workspaceId, id, Date.now());
           return found
             ? answer({
                 created: false,

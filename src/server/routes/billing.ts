@@ -79,6 +79,23 @@ function oneAtATime() {
   };
 }
 
+/**
+ * Waits for an answer of the payment provider. When none comes, the account
+ * did nothing wrong and paid nothing, so the request is answered with that
+ * and the failure goes to the server's log for the operator.
+ */
+async function asked<Answer>(call: Promise<Answer>): Promise<Answer> {
+  try {
+    return await call;
+  } catch (error) {
+    console.error('The payment provider did not answer a request of a billing route.', error);
+    throw new RequestProblem({
+      code: 'PROVIDER_UNAVAILABLE',
+      message: 'The payment provider is not available right now. Nothing was charged. Try again in a few minutes.',
+    });
+  }
+}
+
 export function billingRoutes({ db, env }: Pick<AppDeps, 'db' | 'env'>, billing: HostedBilling) {
   const routes = new Hono<AppEnv>();
   const { provider, plan, time } = billing;
@@ -153,7 +170,7 @@ export function billingRoutes({ db, env }: Pick<AppDeps, 'db' | 'env'>, billing:
     if (wait !== null) return tooMany(wait);
 
     const url = await inTurn(workspaceId, async () => {
-      const started = await provider.startSubscriptionCheckout({ ...customerOf(c), priceId: tier.priceId });
+      const started = await asked(provider.startSubscriptionCheckout({ ...customerOf(c), priceId: tier.priceId }));
       keepCustomer(db, workspaceId, started.customerId);
       return started.url;
     });
@@ -173,7 +190,7 @@ export function billingRoutes({ db, env }: Pick<AppDeps, 'db' | 'env'>, billing:
     if (wait !== null) return tooMany(wait);
 
     const url = await inTurn(workspaceId, async () => {
-      const started = await provider.startTopupCheckout({ ...customerOf(c), amountCents: topup.amountCents });
+      const started = await asked(provider.startTopupCheckout({ ...customerOf(c), amountCents: topup.amountCents }));
       keepCustomer(db, workspaceId, started.customerId);
       return started.url;
     });
@@ -189,7 +206,7 @@ export function billingRoutes({ db, env }: Pick<AppDeps, 'db' | 'env'>, billing:
         message: 'This account has not started a subscription yet, so there is nothing to manage.',
       });
     }
-    const portal = await provider.openPortal({ customerId, returnUrl: new URL('/billing', env.APP_URL).href });
+    const portal = await asked(provider.openPortal({ customerId, returnUrl: new URL('/billing', env.APP_URL).href }));
     return c.json({ url: portal.url } satisfies BillingRedirectResponse);
   });
 

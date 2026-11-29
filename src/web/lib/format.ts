@@ -1,5 +1,5 @@
-// How the web app writes dates, lengths of time, prices and counts. Dates and
-// numbers follow the browser's language and time zone.
+// How the web app writes dates, lengths of time, prices, counts and amounts
+// of money. Dates and numbers follow the browser's language and time zone.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -93,6 +93,53 @@ export function formatNumber(value: number): string {
 /** A number of credits, such as "1,240 credits". */
 export function formatCredits(credits: number): string {
   return plural(credits, 'credit');
+}
+
+const MICROS_PER_DOLLAR = 1_000_000;
+const MICROS_PER_CENT = 10_000;
+
+// The hosted version charges in US dollars, so an amount is written the US way in every browser.
+const dollarFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+
+/**
+ * An amount in millionths of a dollar, in dollars and cents, such as
+ * "$10.00". An amount above nothing and under a cent is "less than $0.01":
+ * most requests cost that little, and "$0.00" would call them free.
+ */
+export function formatDollars(micros: number): string {
+  if (micros > 0 && micros < MICROS_PER_CENT) return 'less than $0.01';
+  // Whole cents first, so half a cent rounds up whatever its binary fraction is.
+  return dollarFormat.format(Math.round(micros / MICROS_PER_CENT) / 100);
+}
+
+/**
+ * The price of one credit, in millionths of a dollar, with every digit it
+ * has and two at least, such as "$0.003136". A price under a cent would say
+ * nothing in dollars and cents.
+ */
+export function formatDollarRate(microsPerCredit: number): string {
+  const [whole = '0', fraction = ''] = (microsPerCredit / MICROS_PER_DOLLAR).toFixed(6).split('.');
+  return ['$', whole, '.', fraction.replace(/0+$/, '').padEnd(2, '0')].join('');
+}
+
+/** What a number of credits costs at a rate in millionths of a dollar a credit, in dollars. */
+export function creditsInDollars(credits: number, rateMicrosPerCredit: number): string {
+  return formatDollars(credits * rateMicrosPerCredit);
+}
+
+/**
+ * A number of credits with its dollar amount beside it, such as
+ * "360 credits ($1.13)". The rate is null on a server that bills nobody, and
+ * the answer is then the credits alone.
+ */
+export function formatCreditCost(credits: number, rateMicrosPerCredit: number | null): string {
+  const counted = formatCredits(credits);
+  return rateMicrosPerCredit === null ? counted : `${counted} (${creditsInDollars(credits, rateMicrosPerCredit)})`;
+}
+
+/** How many whole credits an amount in millionths of a dollar pays for. Null when a credit costs nothing. */
+export function creditsFor(micros: number, rateMicrosPerCredit: number): number | null {
+  return rateMicrosPerCredit > 0 ? Math.floor(micros / rateMicrosPerCredit) : null;
 }
 
 /** How often a competitor is refreshed, in words. */

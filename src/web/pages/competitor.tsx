@@ -2,7 +2,7 @@
 // top, then its timeline, its live ads, its products and its settings as
 // views of one page. The view is in the address, so a link can open one.
 
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { CirclePause, ExternalLink, Info, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -14,7 +14,7 @@ import { EmptyState, ErrorState } from '../components/empty-state';
 import { BackLink, PageFrame, PageHeader } from '../components/page-header';
 import { PageRequest } from '../components/page-request';
 import { useAppNotice } from '../components/state-notice';
-import { Timeline } from '../components/timeline';
+import { type KindFilter, Timeline } from '../components/timeline';
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
 import { buttonVariants } from '../components/ui/button';
 import { Skeleton } from '../components/ui/skeleton';
@@ -136,9 +136,13 @@ function FirstLoadProgress({ competitor, loaded }: { competitor: CompetitorDetai
 
 function TimelineView({ competitor, now }: { competitor: CompetitorDetail; now: number }) {
   const firstLoad = isOnFirstLoad(competitor);
+  // The kind the timeline is narrowed to. The server picks its entries out of the whole timeline.
+  const [kind, setKind] = useState<KindFilter>('all');
   const timeline = useInfiniteQuery({
-    ...timelineQuery(competitor.id),
+    ...timelineQuery(competitor.id, kind === 'all' ? undefined : kind),
     enabled: competitor.state !== 'needs_page' && !firstLoad,
+    // The entries of the kind before stay in place until those of the new kind are here.
+    placeholderData: keepPreviousData,
   });
   // What the first load has stored so far is the only sign of its progress.
   const loading = useQuery({
@@ -166,6 +170,9 @@ function TimelineView({ competitor, now }: { competitor: CompetitorDetail; now: 
     <Timeline
       entries={timeline.data.pages.flatMap((page) => page.events)}
       now={now}
+      kind={kind}
+      onKindChange={setKind}
+      changingKind={timeline.isPlaceholderData}
       hasMore={timeline.hasNextPage}
       loadingMore={timeline.isFetchingNextPage}
       onLoadMore={() => void timeline.fetchNextPage()}

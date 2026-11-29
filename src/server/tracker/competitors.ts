@@ -5,21 +5,24 @@
 // Adding loads nothing. It marks the first load as due, and the refresh
 // picks the competitor up from there.
 
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { dataSourceName } from '../../shared/name';
 import type {
   ApiErrorCode,
   CompetitorDetail,
   CompetitorPreview,
   CompetitorSummary,
+  CreativePreview,
   PageSummary,
   StaleReason,
+  WeekCounts,
 } from '../../shared/types';
 import { type Database, writeTransaction } from '../db/client';
-import { competitor, refreshRun } from '../db/schema';
+import { competitor, creative, refreshRun, timelineEvent } from '../db/schema';
 import { estimateCredits } from '../usage/estimate';
 import type { VexqoProvider } from '../vexqo/provider';
 import type { Actor, RequestContext } from '../vexqo/types';
+import { creativeSummaries } from './creatives';
 import {
   brandWord,
   countProductLinks,
@@ -36,6 +39,12 @@ export const DEFAULT_REFRESH_INTERVAL_HOURS = 24;
 
 // A competitor is stale once this many runs in a row did not end complete.
 const STALE_AFTER_RUNS = 2;
+
+// The watchlist counts what happened in this much time before it is read.
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+// A competitor on the watchlist comes with this many of its newest running creatives.
+const NEWEST_CREATIVES = 5;
 
 // The preview reads this many live creatives. They show the page's name, the
 // store it links to and a sample of its products, for 3 credits.
@@ -83,8 +92,62 @@ function staleReasonOf(db: Database, row: CompetitorRow): StaleReason | null {
   return last?.state === 'partial' ? 'incomplete' : 'failed';
 }
 
-function toSummary(db: Database, row: CompetitorRow): CompetitorSummary {
+/**
+ * A creative that waits for its lookup has no confirmed stop, so it counts
+ * as running here, as it does in the list of live creatives.
+ */
+const stillRunning = ne(creative.state, 'stopped');
+
+/**
+ * What the refreshes found for a competitor in the 7 days before `now`, by
+ * the day each change happened. What a first load recorded is left out: it
+ * was there before the app started to watch.
+ */
+function weekCountsOf(db: Database, competitorId: string, now: number): WeekCounts {
+  const rows = db
+    .select({ type: timelineEvent.type, events: count() })
+    .from(timelineEvent)
+    .where(
+      and(
+        eq(timelineEvent.competitorId, competitorId),
+        gte(timelineEvent.happenedAt, now - WEEK_MS),
+        eq(timelineEvent.isBaseline, false),
+      ),
+    )
+    .groupBy(timelineEvent.type)
+    .all();
+  const of = (type: (typeof rows)[number]['type']) => rows.find((row) => row.type === type)?.events ?? 0;
+  return {
+    started: of('creative_started'),
+    stopped: of('creative_stopped'),
+    productChanges: of('price_changed') + of('availability_changed'),
+  };
+}
+
+/** The running creatives of a competitor that started last, in the order the list of live creatives has. */
+function newestCreativesOf(db: Database, competitorId: string): CreativePreview[] {
+  const rows = db
+    .select()
+    .from(creative)
+    .where(and(eq(creative.competitorId, competitorId), stillRunning))
+    .orderBy(sql`${creative.startedAt} DESC NULLS LAST`, asc(creative.libraryId))
+    .limit(NEWEST_CREATIVES)
+    .all();
+  return creativeSummaries(db, rows).map((one) => ({
+    id: one.id,
+    title: one.title,
+    text: one.text,
+    media: one.media[0] ?? null,
+  }));
+}
+
+function toSummary(db: Database, row: CompetitorRow, now: number): CompetitorSummary {
   const staleReason = staleReasonOf(db, row);
+  const live = db
+    .select({ creatives: count() })
+    .from(creative)
+    .where(and(eq(creative.competitorId, row.id), stillRunning))
+    .get();
   return {
     id: row.id,
     name: row.name,
@@ -101,12 +164,15 @@ function toSummary(db: Database, row: CompetitorRow): CompetitorSummary {
     createdAt: row.createdAt,
     // A competitor in the database is always a workspace's own.
     isSample: false,
+    liveCreatives: live?.creatives ?? 0,
+    lastWeek: weekCountsOf(db, row.id, now),
+    newestCreatives: newestCreativesOf(db, row.id),
   };
 }
 
-function toDetail(db: Database, row: CompetitorRow): CompetitorDetail {
+function toDetail(db: Database, row: CompetitorRow, now: number): CompetitorDetail {
   return {
-    ...toSummary(db, row),
+    ...toSummary(db, row, now),
     loadStoppedCreatives: row.loadStoppedCreatives,
     storePlatform: row.storePlatform,
     // Product data is read from Shopify stores only.
@@ -156,21 +222,24 @@ function alreadyTracked(what: string): CompetitorError {
   return new CompetitorError('ALREADY_TRACKED', `Another competitor on your watchlist already has this ${what}.`);
 }
 
-/** The competitors of a workspace, by name. */
-export function listCompetitors(db: Database, workspaceId: string): CompetitorSummary[] {
+/**
+ * The competitors of a workspace, by name. Each comes with what the last 7
+ * days before `now` held for it.
+ */
+export function listCompetitors(db: Database, workspaceId: string, now: number): CompetitorSummary[] {
   return db
     .select()
     .from(competitor)
     .where(eq(competitor.workspaceId, workspaceId))
     .orderBy(sql`lower(${competitor.name})`, competitor.createdAt)
     .all()
-    .map((row) => toSummary(db, row));
+    .map((row) => toSummary(db, row, now));
 }
 
-/** One competitor of a workspace, or null when the workspace has none with this id. */
-export function getCompetitor(db: Database, workspaceId: string, id: string): CompetitorDetail | null {
+/** One competitor of a workspace as it reads at `now`, or null when the workspace has none with this id. */
+export function getCompetitor(db: Database, workspaceId: string, id: string, now: number): CompetitorDetail | null {
   const row = findRow(db, workspaceId, id);
-  return row ? toDetail(db, row) : null;
+  return row ? toDetail(db, row, now) : null;
 }
 
 export interface PreviewInput {
@@ -382,7 +451,7 @@ export function addCompetitor(
         : storeDomain !== null
           ? findByStoreAlone(tx, workspaceId, storeDomain)
           : undefined;
-    if (existing) return { competitor: toDetail(tx, existing), created: false };
+    if (existing) return { competitor: toDetail(tx, existing, now), created: false };
 
     const row = tx
       .insert(competitor)
@@ -405,7 +474,7 @@ export function addCompetitor(
       })
       .returning()
       .get();
-    return { competitor: toDetail(tx, row), created: true };
+    return { competitor: toDetail(tx, row, now), created: true };
   });
 }
 
@@ -510,7 +579,7 @@ export function updateCompetitor(
       .where(and(eq(competitor.workspaceId, workspaceId), eq(competitor.id, id)))
       .returning()
       .get();
-    return updated ? toDetail(tx, updated) : null;
+    return updated ? toDetail(tx, updated, now) : null;
   });
 }
 

@@ -7,7 +7,10 @@
 // The routes under /e2e/ are for the tests alone. They start a fresh install,
 // run the scheduler once on demand, change the fake account, set what a
 // keyword search finds, make the data source fail, and show the mails the
-// install would have sent.
+// install would have sent. For an install of the hosted version with
+// billing, the payment provider is the fake of src/server/billing/provider.ts,
+// and three more routes let it report a paid invoice or a completed top-up
+// for the signed-in workspace, and set what that workspace has left.
 //
 // Run it from the repository's root, after `vite build`:
 //
@@ -23,6 +26,8 @@ import { createAdaptorServer, type HttpBindings } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { createApp } from '../../src/server/app';
+import { adjustBalance, billingAccountOf } from '../../src/server/billing/allowance';
+import type { FakeBillingProvider } from '../../src/server/billing/provider';
 import {
   accountCheckTask,
   createScheduler,
@@ -31,6 +36,8 @@ import {
 } from '../../src/server/scheduler/scheduler';
 import type { MediaAccess } from '../../src/server/tracker/media';
 import type { QueueTime } from '../../src/server/vexqo/queue';
+import type { AppStateResponse } from '../../src/shared/types';
+import { hostedBilling, signatureOf, type TestPlan } from '../billing';
 import {
   createFakeVexqo,
   type FailOptions,
@@ -48,6 +55,7 @@ const PORT = Number(process.env.E2E_PORT ?? E2E_PORT);
 const APP_URL = `http://127.0.0.1:${PORT}`;
 const WEB_DIR = 'dist/web';
 const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff;
@@ -158,7 +166,12 @@ function seed(fake: FakeVexqo): void {
 
 interface Install {
   app: ReturnType<typeof createApp>;
+  deps: ReturnType<typeof createTestDeps>['deps'];
   fake: FakeVexqo;
+  /** The fake payment provider. An install with no billing never calls it. */
+  payments: FakeBillingProvider;
+  /** The tiers and top-ups the install sells. Null for an install with no billing. */
+  plan: TestPlan | null;
   scheduler: Scheduler;
   /** Every mail the install sent, oldest first. It fills only when the settings have a mail server. */
   mailbox: { to: string; subject: string; text: string }[];
@@ -200,7 +213,10 @@ function startInstall(settings: Record<string, string> = {}): Install {
 
   return {
     app,
+    deps,
     fake,
+    payments: test.payments,
+    plan: deps.billing && settings.BILLING_TIERS ? (JSON.parse(settings.BILLING_TIERS) as TestPlan) : null,
     scheduler: createScheduler([accountCheckTask(deps), refreshTask(deps)]),
     mailbox: test.mailbox,
     cleanup: test.cleanup,
@@ -212,10 +228,15 @@ let install = startInstall();
 const server = new Hono<{ Bindings: HttpBindings }>();
 
 // Ends the install and starts a fresh one. `settings` adds to its environment.
+// `hostedBilling` makes it an install of the hosted version that sells the
+// test plan through the fake payment provider, at the address of this server.
 server.post('/e2e/reset', async (c) => {
-  const body = (await c.req.json().catch(() => ({}))) as { settings?: Record<string, string> };
+  const body = (await c.req.json().catch(() => ({}))) as {
+    settings?: Record<string, string>;
+    hostedBilling?: boolean;
+  };
   install.cleanup();
-  install = startInstall(body.settings);
+  install = startInstall({ ...(body.hostedBilling ? { ...hostedBilling(), APP_URL } : {}), ...body.settings });
   return c.json({ ok: true });
 });
 
@@ -256,6 +277,93 @@ server.post('/e2e/fail', async (c) => {
 server.get('/e2e/mailbox', (c) =>
   c.json({ mails: install.mailbox.map(({ to, subject, text }) => ({ to, subject, text })) }),
 );
+
+/** The workspace of the session a request of a test carries, as the app itself reads it. */
+async function workspaceOf(cookie: string | undefined): Promise<string> {
+  const response = await install.app.request('/api/app-state', { headers: { cookie: cookie ?? '' } });
+  const { workspace } = (await response.json()) as AppStateResponse;
+  if (!workspace) throw new Error('The request of the test carries no session');
+  return workspace.id;
+}
+
+let events = 0;
+
+/** Posts an event about a customer to the webhook route, signed as the payment provider signs it. */
+async function deliverEvent(customerId: string, type: string): Promise<void> {
+  events += 1;
+  const record = type.replace(/^customer\.(?=.+\.)/, '').split('.').slice(0, -1).join('.');
+  const body = JSON.stringify({
+    id: `evt_e2e_${events}`,
+    object: 'event',
+    type,
+    data: { object: { object: record, customer: customerId } },
+  });
+  const response = await install.app.request('/api/billing/webhook', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'stripe-signature': signatureOf(body) },
+    body,
+  });
+  if (response.status !== 200) throw new Error(`The webhook answered ${response.status}: ${await response.text()}`);
+}
+
+// Lets the fake payment provider report the invoice of a subscription as
+// paid for the signed-in workspace, and delivers the event. A workspace that
+// has started no checkout yet starts one for `tierId` first, through the app.
+server.post('/e2e/billing/invoice', async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { tierId?: string };
+  const cookie = c.req.header('cookie');
+  const workspaceId = await workspaceOf(cookie);
+  const tier = install.plan?.tiers.find((one) => one.id === (body.tierId ?? install.plan?.tiers[0]?.id));
+  if (!tier) return c.json({ ok: false, message: 'The install sells no such tier.' }, 400);
+
+  if (!install.payments.customerOf(workspaceId)) {
+    const started = await install.app.request('/api/billing/checkout/subscription', {
+      method: 'POST',
+      headers: { cookie: cookie ?? '', 'content-type': 'application/json' },
+      body: JSON.stringify({ tierId: tier.id }),
+    });
+    if (started.status !== 200) throw new Error(`Starting the checkout answered ${started.status}`);
+  }
+  const customerId = install.payments.customerOf(workspaceId);
+  if (!customerId) throw new Error('The checkout made no customer');
+  const periodEndAt = Date.now() + 30 * DAY_MS;
+  install.payments.payInvoice(customerId, { priceId: tier.priceId, periodEndAt });
+  await deliverEvent(customerId, 'invoice.paid');
+  return c.json({ ok: true, periodEndAt });
+});
+
+// Lets the fake payment provider report a completed top-up payment of the
+// signed-in workspace, and delivers the event.
+server.post('/e2e/billing/topup', async (c) => {
+  const body = (await c.req.json()) as { amountCents: number };
+  const customerId = install.payments.customerOf(await workspaceOf(c.req.header('cookie')));
+  if (!customerId) return c.json({ ok: false, message: 'The workspace has started no checkout.' }, 409);
+  install.payments.completePayment(customerId, { amountCents: body.amountCents });
+  await deliverEvent(customerId, 'checkout.session.completed');
+  return c.json({ ok: true });
+});
+
+// Sets what the signed-in workspace has left of its allowance and its
+// top-ups together, in millionths of a dollar, with an adjustment of the
+// ledger as the command on the host writes one.
+server.post('/e2e/billing/balance', async (c) => {
+  const body = (await c.req.json()) as { micros: number };
+  const { db, billing } = install.deps;
+  if (!billing) return c.json({ ok: false, message: 'The install has no billing.' }, 409);
+  const workspaceId = await workspaceOf(c.req.header('cookie'));
+  const account = billingAccountOf(db, workspaceId);
+  const left = (account?.allowanceMicros ?? 0) + (account?.topupMicros ?? 0);
+  events += 1;
+  const result = adjustBalance(
+    db,
+    workspaceId,
+    body.micros - left,
+    `e2e-${events}`,
+    billing.rateMicrosPerCredit,
+    Date.now(),
+  );
+  return c.json({ ok: result.outcome === 'applied' || body.micros === left, outcome: result.outcome });
+});
 
 server.all('*', (c) => install.app.fetch(c.req.raw, c.env));
 

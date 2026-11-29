@@ -18,11 +18,12 @@ import type {
   CreativeListResponse,
   CreativeSummary,
   ProductListResponse,
+  TimelineEntry,
   TimelineResponse,
   TrackedProduct,
 } from '../../shared/types';
 import { createApp } from '../app';
-import { sampleData } from './data';
+import { sampleData, weekCountsOf } from './data';
 
 type App = ReturnType<typeof createApp>;
 type Headers = Record<string, string>;
@@ -160,6 +161,98 @@ describe('the sample set', () => {
       expect(stopped.every((creative) => creative.state === 'stopped')).toBe(true);
       expect(live.length + stopped.length).toBe(all.length);
     }
+  });
+
+  it('says for each competitor how many creatives run and what the last 7 days held, by the rule of its timeline', () => {
+    const now = Date.UTC(2026, 10, 29, 14);
+    const sample = sampleData(now);
+    const competitors = sample.listCompetitors();
+
+    for (const competitor of competitors) {
+      const live = sample.listCreatives(competitor.id, 'live') ?? [];
+      const week = (sample.listTimeline(competitor.id)?.events ?? []).filter(
+        (entry) => !entry.isBaseline && entry.happenedAt >= now - 7 * DAY_MS,
+      );
+
+      expect(competitor.liveCreatives).toBe(live.length);
+      expect(competitor.lastWeek).toEqual({
+        started: week.filter((entry) => entry.type === 'creative_started').length,
+        stopped: week.filter((entry) => entry.type === 'creative_stopped').length,
+        productChanges: week.filter(
+          (entry) => entry.type === 'price_changed' || entry.type === 'availability_changed',
+        ).length,
+      });
+      expect(competitor.newestCreatives).toEqual(
+        live.slice(0, 5).map((creative) => ({
+          id: creative.id,
+          title: creative.title,
+          text: creative.text,
+          media: creative.media[0] ?? null,
+        })),
+      );
+      expect(competitor.newestCreatives).toHaveLength(5);
+      // The one competitor reads the same as its line on the watchlist.
+      expect(sample.getCompetitor(competitor.id)).toMatchObject({
+        liveCreatives: competitor.liveCreatives,
+        lastWeek: competitor.lastWeek,
+        newestCreatives: competitor.newestCreatives,
+      });
+    }
+    // The watchlist of a new visitor has something to show in each of the three counts.
+    const total = (count: 'started' | 'stopped' | 'productChanges') =>
+      competitors.reduce((sum, competitor) => sum + competitor.lastWeek[count], 0);
+    expect(total('started')).toBeGreaterThan(0);
+    expect(total('stopped')).toBeGreaterThan(0);
+    expect(total('productChanges')).toBeGreaterThan(0);
+  });
+
+  it('counts a week by the day a change happened, and leaves out what a first load recorded', () => {
+    const now = Date.UTC(2026, 10, 29, 14);
+    const [template] = sampleData(now).listTimeline('sample-tarnfell')?.events ?? [];
+    if (!template) throw new Error('The sample timeline is empty');
+    const entry = (type: TimelineEntry['type'], daysAgo: number, isBaseline = false): TimelineEntry => ({
+      ...template,
+      id: `${type}-${daysAgo}-${isBaseline}`,
+      type,
+      happenedAt: now - daysAgo * DAY_MS,
+      isBaseline,
+    });
+
+    expect(
+      weekCountsOf(
+        [
+          entry('creative_started', 1),
+          entry('creative_started', 6.9),
+          entry('creative_stopped', 2),
+          entry('price_changed', 3),
+          entry('availability_changed', 4),
+          // What the first load found, although it happened this week.
+          entry('creative_started', 1, true),
+          entry('creative_stopped', 2, true),
+          // Older than 7 days.
+          entry('creative_started', 7.1),
+          entry('price_changed', 20),
+        ],
+        now,
+      ),
+    ).toEqual({ started: 2, stopped: 1, productChanges: 2 });
+  });
+
+  it('narrows a sample timeline to one kind of entry when asked, as the timeline of a real competitor does', async () => {
+    const address = '/api/competitors/sample-tarnfell/timeline';
+    const whole = (await get<TimelineResponse>(app, address)).events;
+
+    for (const kind of ['creative_started', 'creative_stopped', 'price_changed', 'availability_changed'] as const) {
+      const narrowed = await get<TimelineResponse>(app, `${address}?kind=${kind}`);
+
+      expect(narrowed.nextCursor).toBeNull();
+      expect(narrowed.events.length, kind).toBeGreaterThan(0);
+      expect(narrowed.events).toEqual(whole.filter((entry) => entry.type === kind));
+    }
+    expect(await refusal(await app.request(`${address}?kind=everything`))).toEqual({
+      status: 400,
+      code: 'INVALID_REQUEST',
+    });
   });
 
   it('holds every event type, a restart, both creative states, a price change and a non-Shopify store', async () => {
@@ -365,7 +458,11 @@ describe('the sample set next to a real competitor', () => {
       shapes.set(kind, (shapes.get(kind) ?? new Set()).add(Object.keys(value).sort().join(' ')));
     };
 
-    for (const competitor of read.competitors) note('a competitor on the watchlist', competitor);
+    for (const competitor of read.competitors) {
+      note('a competitor on the watchlist', competitor);
+      note('the counts of a week', competitor.lastWeek);
+      for (const creative of competitor.newestCreatives) note('a newest creative', creative);
+    }
     for (const { detail, timeline, products } of read.stores) {
       note('a competitor', detail);
       note('a page', detail.page);

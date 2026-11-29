@@ -11,7 +11,7 @@ import { productName } from '../../shared/name';
 import { cn } from '../lib/cn';
 import { appStateQuery, sessionQuery } from '../lib/queries';
 import { sessionChanged, signOut } from '../lib/session';
-import { isActiveItem, type NavItem, navGroups } from '../navigation';
+import { isActiveItem, type NavItem, navGroupsFor } from '../navigation';
 import { StateNotice } from './state-notice';
 import { ThemeChoice } from './theme-choice';
 import { buttonVariants } from './ui/button';
@@ -172,6 +172,7 @@ function AccountRows({ onNavigate }: { onNavigate: () => void }) {
 
 function SidebarContents({ onNavigate }: { onNavigate: () => void }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const { data: appState } = useQuery(appStateQuery);
   return (
     <div className="flex size-full flex-col bg-sidebar text-sidebar-foreground">
       <div className="flex flex-col px-3 pt-3 pb-1">
@@ -183,7 +184,7 @@ function SidebarContents({ onNavigate }: { onNavigate: () => void }) {
 
       <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         <nav aria-label="Main navigation">
-          {navGroups.map((group) => (
+          {navGroupsFor(appState).map((group) => (
             <div key={group.label} className="relative flex w-full min-w-0 flex-col p-2 py-1">
               <div className="flex h-7 shrink-0 items-center rounded-md px-2 text-xs font-medium tracking-wider text-sidebar-foreground/70 uppercase">
                 {group.label}

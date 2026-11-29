@@ -1,12 +1,17 @@
 // Adjusts the balance of a hosted workspace from the command line: a refund
 // takes balance away, and a credit adds some. Run it in the folder the server
-// runs in, with the server's settings in the environment or in .env:
+// runs in, with the server's settings in the environment or in .env. In a
+// production install, which has the built file and no tsx:
+//
+//   node dist/server/adjust-balance.js <workspace id> <signed amount in dollars> <reference>
+//
+// In a checkout:
 //
 //   tsx scripts/adjust-balance.ts <workspace id> <signed amount in dollars> <reference>
 //
 // For example, to take 12.50 dollars back after refund re_123:
 //
-//   tsx scripts/adjust-balance.ts 3f6c... -12.50 refund-re_123
+//   node dist/server/adjust-balance.js 3f6c... -12.50 refund-re_123
 //
 // It writes one row to the ledger under the reference. A second run with the
 // same reference changes nothing, so a run that may have failed is safe to
@@ -18,9 +23,11 @@ import { pathToFileURL } from 'node:url';
 import { adjustBalance } from '../src/server/billing/allowance';
 import { openDatabase } from '../src/server/db/client';
 import { parseEnv } from '../src/server/env';
+import { commandLine } from './command-line';
 
+// The first line names the command the way this run was started.
 const USAGE =
-  'Usage: tsx scripts/adjust-balance.ts <workspace id> <signed amount in dollars> <reference>\n' +
+  `Usage: ${commandLine('adjust-balance')} <workspace id> <signed amount in dollars> <reference>\n` +
   'The amount is negative for a refund and positive for a credit, with up to six decimals: -12.50 or 5.\n' +
   'The reference names the reason, such as the id of the refund. One reference is applied once.';
 

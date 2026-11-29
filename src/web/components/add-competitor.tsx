@@ -6,24 +6,30 @@
 // `proposal` shows the half the app found by itself and waits for the user to
 // confirm it, change it, or go on with the ads alone. `preview` shows what
 // following the competitor costs, and its button works only while that
-// estimate is on the screen. Three more states say what stands in the way:
+// estimate is on the screen. Four more states say what stands in the way:
 // `unreadable` for input that names nothing, `no_live_creatives` for a page
-// that runs no ads, and `credit_shortfall` for an account with too few credits.
+// that runs no ads, `credit_shortfall` for an account with too few credits,
+// and `refused` for a lookup the hosted version turned down: no subscription,
+// the data provider being unavailable, or too many requests. On the hosted
+// version the words and the one action of the last two come from
+// lib/request-refusal.ts.
 //
 // The flow can also start from a page the user picked elsewhere, such as a
 // result of a keyword search. It then opens on `matching`, with the lookup of
 // that page under way.
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { CircleAlert, Plus, SearchX, Store, TriangleAlert, UserRoundSearch } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { dataSourceName } from '../../shared/name';
 import type { CompetitorPreview } from '../../shared/types';
 import { ApiProblem, hasCode, problemMessage } from '../lib/api';
+import { useCreditRate } from '../lib/billing';
 import { ALL_COUNTRIES } from '../lib/countries';
-import { countOf, formatCredits } from '../lib/format';
+import { countOf, formatCreditCost } from '../lib/format';
 import { addCompetitor, appStateQuery, type PreviewInput, previewCompetitor, watchlistChanged } from '../lib/queries';
+import { type Refusal, refusalFor } from '../lib/request-refusal';
 import { CountrySelect } from './country-select';
 import { EstimateFigures } from './estimate';
 import { useAddingBlocked } from './state-notice';
@@ -46,7 +52,10 @@ type Step =
   /** A store address for which no page was found. It can be saved to add the page later. */
   | { name: 'page_not_found'; preview: CompetitorPreview }
   | { name: 'no_live_creatives'; preview: CompetitorPreview }
-  | { name: 'credit_shortfall'; needed: number | null; balance: number | null }
+  /** `refusal` has the words of the hosted version, where the balance is the account's own. Null elsewhere. */
+  | { name: 'credit_shortfall'; needed: number | null; balance: number | null; refusal: Refusal | null }
+  /** The hosted version turned the lookup down for a reason that is no shortage of credits. */
+  | { name: 'refused'; refusal: Refusal }
   /** `withStore` is false when the user chose to track the ads alone. `estimating` is true while a new estimate loads. */
   | { name: 'preview'; preview: CompetitorPreview; withStore: boolean; estimating: boolean }
   /** The lookup failed for a reason the form cannot put right. */
@@ -85,13 +94,20 @@ function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startP
   const stoppedId = useId();
   const problemId = useId();
 
-  const buyCreditsUrl = queryClient.getQueryData(appStateQuery.queryKey)?.workspace?.buyCreditsUrl;
+  const appState = queryClient.getQueryData(appStateQuery.queryKey);
+  // On a server that bills the account, the balance is the account's own and is topped up on the billing page.
+  const billed = Boolean(appState?.workspace?.billing);
+  const rate = useCreditRate();
+  // Credits are bought at the data source only for a key of the user's own.
+  const buyCreditsUrl = appState?.mode === 'selfhost' ? appState.workspace?.buyCreditsUrl : undefined;
 
   /** What a failed lookup turns the dialog into. */
   function stepForProblem(error: unknown): Step {
+    const refusal = error instanceof ApiProblem ? refusalFor(error, appState, 'lookup') : null;
     if (hasCode(error, 'OUT_OF_CREDITS')) {
-      return { name: 'credit_shortfall', needed: error.needed, balance: error.balance };
+      return { name: 'credit_shortfall', needed: error.needed, balance: error.balance, refusal };
     }
+    if (refusal) return { name: 'refused', refusal };
     if (error instanceof ApiProblem && (UNREADABLE_CODES as readonly string[]).includes(error.code)) {
       return { name: 'unreadable', message: error.message };
     }
@@ -422,26 +438,59 @@ function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startP
   }
 
   if (step.name === 'credit_shortfall') {
+    const { refusal } = step;
     return (
       <div data-step="credit_shortfall" className="grid gap-4">
         <DialogHeader>
-          <DialogTitle>Not enough credits</DialogTitle>
+          <DialogTitle>{refusal ? refusal.title : 'Not enough credits'}</DialogTitle>
           <DialogDescription>
-            The {dataSourceName} account has too few credits to look this competitor up.
+            {refusal
+              ? refusal.message
+              : `The ${dataSourceName} account has too few credits to look this competitor up.`}
           </DialogDescription>
         </DialogHeader>
         <dl className="grid gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 p-3">
-          <Row label="Needed">{step.needed === null ? 'Not known' : `up to ${formatCredits(step.needed)}`}</Row>
-          <Row label="Balance">{step.balance === null ? 'Not known' : formatCredits(step.balance)}</Row>
+          <Row label="Needed">{step.needed === null ? 'Not known' : `up to ${formatCreditCost(step.needed, rate)}`}</Row>
+          <Row label="Balance">{step.balance === null ? 'Not known' : formatCreditCost(step.balance, rate)}</Row>
         </dl>
         <DialogFooter>
           <Button variant="outline" onClick={backToInput}>
             Back
           </Button>
-          {buyCreditsUrl ? (
+          {refusal?.action ? (
+            <Link to={refusal.action.to} onClick={onDone} className={buttonVariants()}>
+              {refusal.action.label}
+            </Link>
+          ) : buyCreditsUrl ? (
             <a href={buyCreditsUrl} target="_blank" rel="noreferrer" className={buttonVariants()}>
               Buy credits
             </a>
+          ) : null}
+        </DialogFooter>
+      </div>
+    );
+  }
+
+  if (step.name === 'refused') {
+    const { refusal } = step;
+    return (
+      <div data-step="refused" data-refusal={refusal.kind} className="grid gap-4">
+        <DialogHeader>
+          <DialogTitle>{refusal.title}</DialogTitle>
+          <DialogDescription>Nothing was saved.</DialogDescription>
+        </DialogHeader>
+        <Alert variant="warning" role="alert">
+          <TriangleAlert aria-hidden />
+          <AlertDescription className="text-foreground">{refusal.message}</AlertDescription>
+        </Alert>
+        <DialogFooter>
+          <Button variant="outline" onClick={backToInput}>
+            Back
+          </Button>
+          {refusal.action ? (
+            <Link to={refusal.action.to} onClick={onDone} className={buttonVariants()}>
+              {refusal.action.label}
+            </Link>
           ) : null}
         </DialogFooter>
       </div>
@@ -473,7 +522,9 @@ function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startP
   const estimate = estimating ? null : preview.estimate;
   const shortfall = !estimating && balanceWarning !== null;
   const shortfallReason = shortfall
-    ? `The first load needs about ${formatCredits(balanceWarning.firstLoad)} and the account has ${formatCredits(balanceWarning.balance)}.`
+    ? `The first load needs about ${formatCreditCost(balanceWarning.firstLoad, rate)} and ${
+        billed ? 'your balance covers' : 'the account has'
+      } ${formatCreditCost(balanceWarning.balance, rate)}.`
     : null;
 
   return (
@@ -531,11 +582,17 @@ function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startP
       {shortfall && shortfallReason ? (
         <Alert variant="destructive" role="alert" data-slot="credit-shortfall">
           <CircleAlert aria-hidden />
-          <AlertTitle>Not enough credits for the first load</AlertTitle>
+          <AlertTitle>
+            {billed ? 'Your balance does not cover the first load' : 'Not enough credits for the first load'}
+          </AlertTitle>
           <AlertDescription>
             {shortfallReason}
             {loadStopped ? ' Switching off the stopped ads lowers the first load.' : ''}{' '}
-            {buyCreditsUrl ? (
+            {billed ? (
+              <Link to="/billing" onClick={onDone}>
+                Top up
+              </Link>
+            ) : buyCreditsUrl ? (
               <a href={buyCreditsUrl} target="_blank" rel="noreferrer">
                 Buy credits
               </a>

@@ -5,29 +5,17 @@
 
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { dataSourceName } from '../../shared/name';
 import type { ApiError, DiscoverSearchResponse } from '../../shared/types';
 import type { AppDeps } from '../app';
 import { type AppEnv, currentWorkspaceId, requireSession } from '../auth/workspace';
 import { DiscoverError, searchByKeyword } from '../discover/search';
-import { KeyRefusedError, OutOfCreditsError } from '../vexqo/errors';
-import { answerProblems, readBody } from './problems';
+import type { Env } from '../env';
+import { answerProblems, readBody, sourceProblem, withoutKeyProblem } from './problems';
 
 /** What to answer for an error of the search or the data source that a user can act on. Null for any other error. */
-function problemOf(error: unknown): ApiError | null {
-  if (error instanceof DiscoverError) return { code: error.code, message: error.message };
-  if (error instanceof KeyRefusedError) {
-    return { code: 'KEY_REFUSED', message: `${dataSourceName} refused the API key. Check the key in the settings.` };
-  }
-  if (error instanceof OutOfCreditsError) {
-    return {
-      code: 'OUT_OF_CREDITS',
-      message: `The ${dataSourceName} account has too few credits for this request.`,
-      needed: error.needed,
-      balance: error.balance,
-    };
-  }
-  return null;
+function problemOf(error: unknown, mode: Env['APP_MODE']): ApiError | null {
+  if (error instanceof DiscoverError) return withoutKeyProblem({ code: error.code, message: error.message }, mode);
+  return sourceProblem(error, mode);
 }
 
 // The shape only. The search itself checks what the values may be.
@@ -37,10 +25,10 @@ const searchBody = z.object({
   cursor: z.string({ error: 'must be text' }).nullish(),
 });
 
-export function discoverRoutes({ db, vexqo }: Pick<AppDeps, 'db' | 'vexqo'>) {
+export function discoverRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' | 'vexqo'>) {
   const routes = new Hono<AppEnv>();
 
-  routes.onError(answerProblems(problemOf));
+  routes.onError(answerProblems((error) => problemOf(error, env.APP_MODE)));
 
   routes.post('/search', requireSession, async (c) => {
     const workspaceId = currentWorkspaceId(c);

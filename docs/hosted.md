@@ -154,13 +154,23 @@ The server looks at your Vexqo account once an hour. Refreshes start again by th
 
 ## Adjust a balance
 
-A refund in Stripe does not change a balance in the app. To take balance back after a refund, or to give an account a credit, run this in the folder the server runs in:
+A refund in Stripe does not change a balance in the app. To take balance back after a refund, or to give an account a credit, run the adjustment command in the folder of the install.
 
-```
-tsx scripts/adjust-balance.ts <workspace id> <signed amount in dollars> <reference>
+Without Docker:
+
+```sh
+node dist/server/adjust-balance.js <workspace id> <signed amount in dollars> <reference>
 ```
 
-For example, `tsx scripts/adjust-balance.ts 3f6c2a1e-... -12.50 refund-re_123` takes 12.50 dollars away.
+With Docker:
+
+```sh
+docker compose exec app node dist/server/adjust-balance.js <workspace id> <signed amount in dollars> <reference>
+```
+
+For example, `node dist/server/adjust-balance.js 3f6c2a1e-... -12.50 refund-re_123` takes 12.50 dollars away.
+
+The command reads the same settings as the server, so it needs them in `.env` or in the environment. It works while the server runs. In a checkout with the development tools, the same command is `tsx scripts/adjust-balance.ts`.
 
 The workspace id of a Stripe customer is in the customer's metadata in Stripe, under `workspaceId`. It is also in the `billing_account` table of the database, next to the customer's id.
 

@@ -102,7 +102,10 @@ describe('scripts/adjust-balance.ts', () => {
     ];
 
     expect(results.map((result) => result.exitCode)).toEqual([1, 1, 1, 1, 1, 1]);
-    expect(results.at(-1)?.output).toContain('Usage: tsx scripts/adjust-balance.ts');
+    // The test did not start the script by its file, so the line names the command of a production install.
+    expect(results.at(-1)?.output).toContain(
+      'Usage: node dist/server/adjust-balance.js <workspace id> <signed amount in dollars> <reference>',
+    );
     expect(hosted.balance()).toBe(STARTER);
     expect(adjustments()).toEqual([]);
   });

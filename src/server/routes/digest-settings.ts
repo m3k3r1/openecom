@@ -129,7 +129,8 @@ export function digestSettingsRoutes({ db, env, sendMail }: Pick<AppDeps, 'db' |
       let emailEnabled = changes.emailEnabled ?? before?.emailEnabled ?? false;
       if (changes.emailAddress !== undefined) {
         emailAddress = changes.emailAddress === null || changes.emailAddress === '' ? null : changes.emailAddress;
-        if (emailAddress === null) emailEnabled = false;
+        // An empty address switches the channel off, unless the same save asks for it on: that is refused below.
+        if (emailAddress === null && changes.emailEnabled !== true) emailEnabled = false;
       }
       if (emailEnabled && emailAddress === null) throw refuse('emailAddress is needed to switch email digests on.');
 

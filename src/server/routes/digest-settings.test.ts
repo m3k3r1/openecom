@@ -165,6 +165,25 @@ describe('saving the digest settings', () => {
     expect(email.status).toBe(400);
   });
 
+  it('refuses to switch email on in a save that gives an empty address, and keeps what was saved', async () => {
+    await save({ frequency: 'daily', emailEnabled: true, emailAddress: 'owner@example.test' });
+
+    const empty = await save({ emailEnabled: true, emailAddress: '' });
+    const none = await save({ emailEnabled: true, emailAddress: null });
+
+    for (const response of [empty, none]) {
+      expect(response.status).toBe(400);
+      expect((await response.json()) as ApiError).toEqual({
+        code: 'INVALID_REQUEST',
+        message: 'emailAddress is needed to switch email digests on.',
+      });
+    }
+    expect((await read()).email).toMatchObject({ enabled: true, address: 'owner@example.test' });
+    // An empty address by itself still removes the address and switches the channel off.
+    expect((await save({ emailAddress: '' })).status).toBe(200);
+    expect((await read()).email).toMatchObject({ enabled: false, address: null });
+  });
+
   it.each([
     [{ frequency: 'monthly' }],
     [{ sendHour: 24 }],

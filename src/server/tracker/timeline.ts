@@ -4,7 +4,13 @@
 // creatives that link to it.
 
 import { and, asc, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
-import type { CreativeSummary, ProductValues, TimelineEntry, TimelineResponse } from '../../shared/types';
+import type {
+  CreativeSummary,
+  ProductValues,
+  TimelineEntry,
+  TimelineEventType,
+  TimelineResponse,
+} from '../../shared/types';
 import type { Database } from '../db/client';
 import { competitor, creative, creativeLink, product, timelineEvent } from '../db/schema';
 import { creativeSummaries } from './creatives';
@@ -21,6 +27,19 @@ export interface TimelineCursor {
 
 const CURSOR = /^(\d{1,16})_([0-9a-f-]{36})$/;
 
+/** The kinds of entry a timeline has, which are the kinds it can be narrowed to. */
+export const TIMELINE_KINDS: readonly TimelineEventType[] = [
+  'creative_started',
+  'creative_stopped',
+  'price_changed',
+  'availability_changed',
+];
+
+/** Reads the kind a request narrows a timeline to. Null for any other text. */
+export function parseTimelineKind(text: string): TimelineEventType | null {
+  return TIMELINE_KINDS.find((kind) => kind === text) ?? null;
+}
+
 /** Reads a cursor that `listTimeline` gave. Null for any other text. */
 export function parseTimelineCursor(text: string): TimelineCursor | null {
   const parts = CURSOR.exec(text);
@@ -31,12 +50,17 @@ export function parseTimelineCursor(text: string): TimelineCursor | null {
  * One page of the timeline of a competitor of a workspace, the newest entries
  * first. Pass the `nextCursor` of a page to read the page after it. Null when
  * the workspace has no competitor with this id.
+ *
+ * With a `kind`, the timeline is the entries of that kind alone. A page then
+ * holds fifty of them, however many entries of other kinds lie between, and
+ * a cursor reads on within them.
  */
 export function listTimeline(
   db: Database,
   workspaceId: string,
   competitorId: string,
   cursor: TimelineCursor | null,
+  kind?: TimelineEventType,
 ): TimelineResponse | null {
   const owned = db
     .select({ id: competitor.id })
@@ -57,7 +81,14 @@ export function listTimeline(
   const rows = db
     .select()
     .from(timelineEvent)
-    .where(and(eq(timelineEvent.workspaceId, workspaceId), eq(timelineEvent.competitorId, competitorId), after))
+    .where(
+      and(
+        eq(timelineEvent.workspaceId, workspaceId),
+        eq(timelineEvent.competitorId, competitorId),
+        kind === undefined ? undefined : eq(timelineEvent.type, kind),
+        after,
+      ),
+    )
     .orderBy(desc(timelineEvent.happenedAt), desc(timelineEvent.id))
     // One more than a page holds, to know whether another page follows.
     .limit(TIMELINE_PAGE_SIZE + 1)

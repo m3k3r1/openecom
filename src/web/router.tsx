@@ -8,9 +8,9 @@
 import { createRootRoute, createRoute, createRouter, Link, Outlet } from '@tanstack/react-router';
 import { AppShell } from './components/app-shell';
 import { AuthCard, AuthShell } from './components/auth-page';
-import { EmptyState } from './components/empty-state';
-import { PageFrame } from './components/page-header';
+import { NotFoundPage } from './components/not-found';
 import { buttonVariants } from './components/ui/button';
+import { BillingPage, type CheckoutReturn } from './pages/billing';
 import { COMPETITOR_VIEWS, CompetitorPage, type CompetitorView } from './pages/competitor';
 import { DiscoverPage } from './pages/discover';
 import { ResetPasswordPage } from './pages/reset-password';
@@ -19,25 +19,6 @@ import { SignInPage } from './pages/sign-in';
 import { SignUpPage } from './pages/sign-up';
 import { UsagePage } from './pages/usage';
 import { WatchlistPage } from './pages/watchlist';
-
-function NotFoundPage() {
-  return (
-    <PageFrame>
-      <EmptyState
-        kind="filtered"
-        variant="card"
-        size="lg"
-        title="No such page"
-        description="This address leads to no page of the app."
-        action={
-          <Link to="/" className={buttonVariants({ variant: 'outline' })}>
-            Back to the watchlist
-          </Link>
-        }
-      />
-    </PageFrame>
-  );
-}
 
 const rootRoute = createRootRoute({
   component: Outlet,
@@ -81,6 +62,15 @@ const discoverRoute = createRoute({ getParentRoute: () => appRoute, path: '/disc
 const usageRoute = createRoute({ getParentRoute: () => appRoute, path: '/usage', component: UsagePage });
 const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings', component: SettingsPage });
 
+const billingRoute = createRoute({
+  getParentRoute: () => appRoute,
+  // The payment provider sends the browser back to this address, with how the checkout ended.
+  path: '/billing',
+  component: BillingPage,
+  validateSearch: (search: Record<string, unknown>): { checkout?: CheckoutReturn } =>
+    search.checkout === 'success' || search.checkout === 'cancelled' ? { checkout: search.checkout } : {},
+});
+
 const accountRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'account',
@@ -103,7 +93,7 @@ const resetPasswordRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  appRoute.addChildren([watchlistRoute, competitorRoute, discoverRoute, usageRoute, settingsRoute]),
+  appRoute.addChildren([watchlistRoute, competitorRoute, discoverRoute, usageRoute, billingRoute, settingsRoute]),
   accountRoute.addChildren([signInRoute, signUpRoute, resetPasswordRoute]),
 ]);
 

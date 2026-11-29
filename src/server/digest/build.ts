@@ -267,7 +267,7 @@ export function buildDigest(db: Database, input: DigestInput): Digest | null {
 
   // The stale competitors. The summary says whether the competitor is stale
   // by the same rule as the watchlist, so a digest and the watchlist agree.
-  const stale = listCompetitors(db, workspaceId).filter((summary) => summary.isStale);
+  const stale = listCompetitors(db, workspaceId, until).filter((summary) => summary.isStale);
   const notified = new Map(
     stale.length === 0
       ? []

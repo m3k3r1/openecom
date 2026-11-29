@@ -21,6 +21,9 @@ function competitor(overrides: Partial<CompetitorSummary> = {}): CompetitorSumma
     firstLoadDone: true,
     createdAt: 0,
     isSample: false,
+    liveCreatives: 0,
+    lastWeek: { started: 0, stopped: 0, productChanges: 0 },
+    newestCreatives: [],
     ...overrides,
   };
 }

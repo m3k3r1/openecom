@@ -9,9 +9,10 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { CircleAlert, Compass, Info, Search } from 'lucide-react';
+import { CircleAlert, Compass, Info, Search, TriangleAlert } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useMemo, useState } from 'react';
 import { dataSourceName } from '../../shared/name';
+import type { AppStateResponse } from '../../shared/types';
 import { AddCompetitorDialog } from '../components/add-competitor';
 import { CountrySelect } from '../components/country-select';
 import { DiscoverResultsCard } from '../components/discover-results';
@@ -22,6 +23,7 @@ import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
 import { Button, buttonVariants } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Skeleton } from '../components/ui/skeleton';
+import { useCreditRate } from '../lib/billing';
 import { ALL_COUNTRIES } from '../lib/countries';
 import {
   type DiscoverState,
@@ -32,8 +34,9 @@ import {
   type SearchProblem,
   startSearch,
 } from '../lib/discover';
-import { formatCredits } from '../lib/format';
+import { formatCreditCost, formatCredits } from '../lib/format';
 import { appStateQuery, competitorsQuery } from '../lib/queries';
+import { refusalFor } from '../lib/request-refusal';
 
 // The data source takes a search text of this many characters at most.
 const MAX_KEYWORD_CHARACTERS = 100;
@@ -78,17 +81,67 @@ function Figure({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** A search the server turned down: too few credits, a refused key, or anything else, each with what to do. */
+/**
+ * A search the server turned down: too few credits, a refused key, no
+ * subscription, the data provider being unavailable, or anything else, each
+ * with what to do.
+ */
 function SearchFailed({
   problem,
+  appState,
   buyCreditsUrl,
   onRetry,
 }: {
   problem: SearchProblem;
+  appState: AppStateResponse | undefined;
   /** Where credits are bought, when the account is the user's own. */
   buyCreditsUrl: string | null;
   onRetry: () => void;
 }) {
+  const rate = useCreditRate();
+  // The reasons that the hosted version words for the account, each with its one action.
+  const refusal = refusalFor(problem, appState, 'search');
+  if (refusal) {
+    const short = refusal.kind === 'balance_used_up';
+    const Icon = short ? CircleAlert : TriangleAlert;
+    return (
+      <Alert
+        variant={short ? 'destructive' : 'warning'}
+        role="alert"
+        data-slot="discover-problem"
+        data-problem={refusal.kind}
+      >
+        <Icon aria-hidden />
+        <AlertTitle>{refusal.title}</AlertTitle>
+        <AlertDescription className={short ? undefined : 'text-foreground'}>{refusal.message}</AlertDescription>
+        {short ? (
+          <dl className="col-start-2 mt-2 grid max-w-xs gap-1.5">
+            <Figure label="Needed">
+              {problem.needed === null ? 'Not known' : `up to ${formatCreditCost(problem.needed, rate)}`}
+            </Figure>
+            <Figure label="Balance">
+              {problem.balance === null ? 'Not known' : formatCreditCost(problem.balance, rate)}
+            </Figure>
+          </dl>
+        ) : null}
+        {refusal.action || refusal.canRetry ? (
+          <div className="col-start-2 mt-2 flex flex-wrap gap-2">
+            {refusal.action ? (
+              <Link to={refusal.action.to} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                {refusal.action.label}
+              </Link>
+            ) : null}
+            {refusal.canRetry ? (
+              <Button variant="outline" size="sm" onClick={onRetry}>
+                Try again
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </Alert>
+    );
+  }
+
   if (problem.code === 'OUT_OF_CREDITS') {
     return (
       <Alert variant="destructive" role="alert" data-slot="discover-problem" data-problem="out_of_credits">
@@ -155,6 +208,8 @@ export function DiscoverPage() {
   const queryId = useId();
   const countryId = useId();
   const costId = useId();
+  // On a server that bills the account, the cost of a search comes with its dollar amount.
+  const rate = useCreditRate();
 
   // The watchlist says which advertisers are tracked now. The marks of the
   // search are from the time it ran, and a competitor can be added or removed
@@ -192,7 +247,11 @@ export function DiscoverPage() {
         size="lg"
         icon={Compass}
         title="Search the ads that run now"
-        description={`Give a keyword to see who runs ads for it. A search finds up to ${SEARCH_SIZE} ads and groups them by advertiser, each with its longest-running ads first. It uses ${formatCredits(SEARCH_CREDITS)} of the ${dataSourceName} account.`}
+        description={`Give a keyword to see who runs ads for it. A search finds up to ${SEARCH_SIZE} ads and groups them by advertiser, each with its longest-running ads first. It uses ${
+          rate === null
+            ? `${formatCredits(SEARCH_CREDITS)} of the ${dataSourceName} account`
+            : `${formatCreditCost(SEARCH_CREDITS, rate)} of your balance`
+        }.`}
       />
     );
   } else if (state.status === 'searching') {
@@ -201,6 +260,7 @@ export function DiscoverPage() {
     body = (
       <SearchFailed
         problem={state.problem}
+        appState={appState.data}
         buyCreditsUrl={buyCreditsUrl}
         onRetry={() => void startSearch(queryClient, { query: state.query, country: state.country })}
       />
@@ -295,7 +355,7 @@ export function DiscoverPage() {
             Search
           </Button>
           <span id={costId} data-slot="search-cost" className="text-xs whitespace-nowrap text-muted-foreground">
-            {formatCredits(SEARCH_CREDITS)} a search
+            {formatCreditCost(SEARCH_CREDITS, rate)} a search
           </span>
         </div>
       </form>

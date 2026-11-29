@@ -320,6 +320,37 @@ describe('POST /api/billing/portal', () => {
   });
 });
 
+describe('a billing route whose payment provider does not answer', () => {
+  it('says that the payment provider is unavailable, keeps no customer and answers the next request again', async () => {
+    const down = async (): Promise<never> => {
+      throw new Error('connect ECONNREFUSED');
+    };
+    const working = { ...hosted.payments };
+    Object.assign(hosted.payments, { startSubscriptionCheckout: down, startTopupCheckout: down, openPortal: down });
+
+    const subscription = await hosted.send('POST', '/api/billing/checkout/subscription', { tierId: 'starter' });
+
+    expect(await problemOf(subscription)).toEqual({
+      status: 503,
+      code: 'PROVIDER_UNAVAILABLE',
+      message: 'The payment provider is not available right now. Nothing was charged. Try again in a few minutes.',
+    });
+    expect(hosted.account()?.customerId ?? null).toBeNull();
+
+    // The same holds for a top-up and for the portal of a subscribed account.
+    Object.assign(hosted.payments, working);
+    await hosted.subscribe();
+    Object.assign(hosted.payments, { startTopupCheckout: down, openPortal: down });
+    const topup = await hosted.send('POST', '/api/billing/checkout/topup', { topupId: 'topup-10' });
+    const portal = await hosted.send('POST', '/api/billing/portal');
+    expect((await problemOf(topup)).code).toBe('PROVIDER_UNAVAILABLE');
+    expect(await problemOf(portal)).toMatchObject({ status: 503, code: 'PROVIDER_UNAVAILABLE' });
+
+    Object.assign(hosted.payments, working);
+    expect((await hosted.send('POST', '/api/billing/portal')).status).toBe(200);
+  });
+});
+
 describe('no billing route', () => {
   it('accepts a balance amount from the request', async () => {
     await hosted.subscribe();

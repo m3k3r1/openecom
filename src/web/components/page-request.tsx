@@ -7,7 +7,8 @@ import { CircleAlert, SearchX } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
 import type { CompetitorDetail, CompetitorPreview } from '../../shared/types';
 import { hasCode, problemMessage } from '../lib/api';
-import { countOf, formatCredits } from '../lib/format';
+import { useCreditRate } from '../lib/billing';
+import { countOf, formatCreditCost } from '../lib/format';
 import { changeCompetitor, previewCompetitor, watchlistChanged } from '../lib/queries';
 import { EstimateFigures } from './estimate';
 import { useAddingBlocked } from './state-notice';
@@ -26,6 +27,8 @@ export function PageRequest({ competitor }: { competitor: CompetitorDetail }) {
   const [problem, setProblem] = useState<string | null>(null);
   const inputId = useId();
   const problemId = useId();
+  // On a server that bills the account, a number of credits comes with its dollar amount.
+  const rate = useCreditRate();
 
   async function lookUp(event: FormEvent) {
     event.preventDefault();
@@ -44,7 +47,7 @@ export function PageRequest({ competitor }: { competitor: CompetitorDetail }) {
     } catch (error) {
       setProblem(
         hasCode(error, 'OUT_OF_CREDITS')
-          ? `The account has too few credits for the lookup. It can need up to ${error.needed === null ? 'a few credits' : formatCredits(error.needed)}, and the balance is ${error.balance === null ? 'not known' : formatCredits(error.balance)}.`
+          ? `The account has too few credits for the lookup. It can need up to ${error.needed === null ? 'a few credits' : formatCreditCost(error.needed, rate)}, and the balance is ${error.balance === null ? 'not known' : formatCreditCost(error.balance, rate)}.`
           : problemMessage(error),
       );
     } finally {
@@ -139,8 +142,8 @@ export function PageRequest({ competitor }: { competitor: CompetitorDetail }) {
             <Alert variant="warning">
               <CircleAlert aria-hidden />
               <AlertDescription className="text-foreground">
-                The first load needs about {formatCredits(found.balanceWarning.firstLoad)} and the account has{' '}
-                {formatCredits(found.balanceWarning.balance)}.
+                The first load needs about {formatCreditCost(found.balanceWarning.firstLoad, rate)} and the account
+                has {formatCreditCost(found.balanceWarning.balance, rate)}.
               </AlertDescription>
             </Alert>
           ) : null}

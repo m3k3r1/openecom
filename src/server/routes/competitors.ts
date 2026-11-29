@@ -9,7 +9,6 @@
 
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
-import { dataSourceName } from '../../shared/name';
 import type {
   ApiError,
   CompetitorAddedResponse,
@@ -22,7 +21,7 @@ import type {
 } from '../../shared/types';
 import type { AppDeps } from '../app';
 import { type AppEnv, currentSession, currentWorkspaceId, requireSession } from '../auth/workspace';
-import { BalanceUsedUpError } from '../billing/allowance';
+import type { Env } from '../env';
 import { isSampleCompetitorId, readsSampleData, type SampleData, sampleData } from '../sample/data';
 import {
   addCompetitor,
@@ -35,37 +34,13 @@ import {
 } from '../tracker/competitors';
 import { listCreatives } from '../tracker/creatives';
 import { listProducts } from '../tracker/products';
-import { listTimeline, parseTimelineCursor } from '../tracker/timeline';
-import { KeyRefusedError, OutOfCreditsError } from '../vexqo/errors';
-import { ProviderUnavailableError } from '../vexqo/provider';
-import { answerProblems, providerUnavailable, RequestProblem, readBody } from './problems';
+import { listTimeline, parseTimelineCursor, parseTimelineKind, TIMELINE_KINDS } from '../tracker/timeline';
+import { answerProblems, RequestProblem, readBody, sourceProblem, withoutKeyProblem } from './problems';
 
 /** What to answer for an error of the watchlist or the data source that a user can act on. Null for any other error. */
-function problemOf(error: unknown): ApiError | null {
-  if (error instanceof CompetitorError) return { code: error.code, message: error.message };
-  // On the hosted version the key is the server's, and its failure is nothing a user can put right.
-  if (error instanceof ProviderUnavailableError) return providerUnavailable();
-  if (error instanceof KeyRefusedError) {
-    return { code: 'KEY_REFUSED', message: `${dataSourceName} refused the API key. Check the key in the settings.` };
-  }
-  if (error instanceof BalanceUsedUpError) {
-    // The numbers are the workspace's own: what the request can cost, and what its balance pays for.
-    return {
-      code: 'OUT_OF_CREDITS',
-      message: 'The allowance and the top-up balance of this account do not cover this request.',
-      needed: error.needed,
-      balance: error.balance,
-    };
-  }
-  if (error instanceof OutOfCreditsError) {
-    return {
-      code: 'OUT_OF_CREDITS',
-      message: `The ${dataSourceName} account has too few credits for this request.`,
-      needed: error.needed,
-      balance: error.balance,
-    };
-  }
-  return null;
+function problemOf(error: unknown, mode: Env['APP_MODE']): ApiError | null {
+  if (error instanceof CompetitorError) return withoutKeyProblem({ code: error.code, message: error.message }, mode);
+  return sourceProblem(error, mode);
 }
 
 // Each message below continues a sentence that starts with the field's name.
@@ -134,7 +109,7 @@ function noSuchCompetitor(): RequestProblem {
 export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' | 'vexqo'>) {
   const routes = new Hono<AppEnv>();
 
-  routes.onError(answerProblems(problemOf));
+  routes.onError(answerProblems((error) => problemOf(error, env.APP_MODE)));
 
   /**
    * The sample set, for a request that reads it. That is a request with no
@@ -188,29 +163,36 @@ export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' 
 
   routes.get('/', (c) => {
     const sample = sampleFor(c);
-    const competitors = sample ? sample.listCompetitors() : listCompetitors(db, currentWorkspaceId(c));
+    const competitors = sample ? sample.listCompetitors() : listCompetitors(db, currentWorkspaceId(c), Date.now());
     return c.json({ competitors } satisfies CompetitorListResponse);
   });
 
   routes.get('/:id', (c) => {
     const id = c.req.param('id');
     const sample = sampleFor(c);
-    const competitor = sample ? sample.getCompetitor(id) : getCompetitor(db, currentWorkspaceId(c), id);
+    const competitor = sample ? sample.getCompetitor(id) : getCompetitor(db, currentWorkspaceId(c), id, Date.now());
     if (!competitor) throw noSuchCompetitor();
     return c.json({ competitor } satisfies CompetitorResponse);
   });
 
-  // The timeline, the newest entries first. `cursor` is the `nextCursor` of the page before.
+  // The timeline, the newest entries first. `cursor` is the `nextCursor` of the
+  // page before. `kind` narrows it to the entries of one type, over its whole length.
   routes.get('/:id/timeline', (c) => {
     const given = c.req.query('cursor');
     const cursor = given === undefined ? null : parseTimelineCursor(given);
     if (given !== undefined && cursor === null) {
       throw new RequestProblem({ code: 'INVALID_REQUEST', message: 'cursor is not one that a timeline page gave.' });
     }
+    const asked = c.req.query('kind');
+    const kind = asked === undefined ? undefined : (parseTimelineKind(asked) ?? undefined);
+    if (asked !== undefined && kind === undefined) {
+      const kinds = `${TIMELINE_KINDS.slice(0, -1).join(', ')} or ${TIMELINE_KINDS.at(-1)}`;
+      throw new RequestProblem({ code: 'INVALID_REQUEST', message: `kind must be ${kinds}.` });
+    }
     const id = c.req.param('id');
     const sample = sampleFor(c);
     // A sample timeline is one page, so it gives no cursor and has no page after one.
-    const page = sample ? sample.listTimeline(id) : listTimeline(db, currentWorkspaceId(c), id, cursor);
+    const page = sample ? sample.listTimeline(id, kind) : listTimeline(db, currentWorkspaceId(c), id, cursor, kind);
     if (!page) throw noSuchCompetitor();
     return c.json(page satisfies TimelineResponse);
   });

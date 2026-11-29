@@ -99,10 +99,12 @@ A workspace with no data of its own shows sample data, which is three invented s
 
 The repository ships an agent skill that writes a review of what your competitors changed since a date. It pairs price changes with ads that started on the same product, flags long-running ads that stopped, and says where data is sample data or missing. It uses the four read tools and spends nothing.
 
-Install it with the skills CLI. Replace `<repository>` with the address of this repository.
+Install it with the skills CLI:
 
 ```sh
-npx skills add <repository> --skill competitor-review
+npx skills add <owner>/<repository> --skill competitor-review
 ```
+
+`<owner>/<repository>` stands for the place of this repository once it is published.
 
 Then ask your agent for a review, for example "What did my competitors change since Monday?"

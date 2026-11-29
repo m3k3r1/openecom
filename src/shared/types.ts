@@ -60,6 +60,36 @@ export interface CompetitorSummary {
    * be changed or removed. False for a competitor of a workspace.
    */
   isSample: boolean;
+  /** How many creatives the competitor runs now. */
+  liveCreatives: number;
+  /**
+   * What the refreshes found in the 7 days before the answer was made. The
+   * entries of a first load are left out: they are what was there before the
+   * app started to watch, and no change.
+   */
+  lastWeek: WeekCounts;
+  /** The live creatives that started last, five at most, for a row of small images. */
+  newestCreatives: CreativePreview[];
+}
+
+/** The changes of a competitor in 7 days, by kind. */
+export interface WeekCounts {
+  /** The creatives that started, a restart included. */
+  started: number;
+  /** The creatives that stopped. */
+  stopped: number;
+  /** The changes of a price and of an availability together. */
+  productChanges: number;
+}
+
+/** What a small image of a creative needs: its first file, and the texts that name it. */
+export interface CreativePreview {
+  id: string;
+  /** The texts are the words of the party behind the creative. Show them as plain text. */
+  title: string | null;
+  text: string | null;
+  /** The first image or video of the creative. Null when it has none. */
+  media: CreativeMediaItem | null;
 }
 
 /**
@@ -305,7 +335,12 @@ export interface TimelineEntry {
   linkedCreatives: CreativeSummary[];
 }
 
-/** The answer of `GET /api/competitors/:id/timeline`: one page, the newest entries first. */
+/**
+ * The answer of `GET /api/competitors/:id/timeline`: one page, the newest
+ * entries first. With `kind` set to a `TimelineEventType`, the timeline holds
+ * the entries of that type alone, over its whole length, and a cursor reads
+ * on within them.
+ */
 export interface TimelineResponse {
   events: TimelineEntry[];
   /** Pass as `cursor` to read the next page. Null on the last page. */
@@ -538,9 +573,11 @@ export interface UsageResponse {
  *   is changed in the customer portal.
  * - `NO_CUSTOMER_RECORD`: the workspace never started a checkout, so the payment provider has no
  *   customer to open the portal for.
- * - `RATE_LIMITED`: too many checkouts were started in a short time. The answer carries `Retry-After`.
- * - `PROVIDER_UNAVAILABLE`: the data provider does not answer for this server. Nothing the user did is
- *   wrong, and there is nothing for the user to fix.
+ * - `RATE_LIMITED`: too many checkouts were started in a short time, or the data provider takes no
+ *   more requests for now. The answer carries `Retry-After` when the wait is known.
+ * - `PROVIDER_UNAVAILABLE`: the data provider does not answer for this server, or on a billing route
+ *   the payment provider does not. Nothing the user did is wrong, there is nothing for the user to
+ *   fix, and nothing was charged.
  */
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
