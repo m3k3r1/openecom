@@ -4,9 +4,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { eq } from 'drizzle-orm';
 import { type AppDeps, createApp } from '../src/server/app';
 import { createAuth } from '../src/server/auth/auth';
+import { tokenSpendGuard } from '../src/server/auth/tokens';
 import { openDatabase } from '../src/server/db/client';
 import { encryptSecret } from '../src/server/db/crypto';
 import { workspace, workspaceMember } from '../src/server/db/schema';
@@ -14,6 +16,7 @@ import { parseEnv } from '../src/server/env';
 import { createMailer, type MailMessage } from '../src/server/mail';
 import { createVexqoProvider } from '../src/server/vexqo/provider';
 import type { QueueTime } from '../src/server/vexqo/queue';
+import type { AgentTokenCreatedResponse } from '../src/shared/types';
 import { createFakeMediaHost, type FakeMediaHost } from './fake-media';
 
 // Long enough to pass the settings check, and not a real secret.
@@ -103,6 +106,8 @@ export function createTestDeps(settings: Record<string, string> = {}, options: T
     db: database.db,
     fetch: options.vexqoFetch ?? noVexqo,
     time: options.time,
+    // The same guards as the server in src/server/main.ts.
+    guards: [tokenSpendGuard({ db: database.db, time: options.time })],
   });
   const mediaHost = createFakeMediaHost();
 
@@ -192,4 +197,76 @@ export async function signUp(
   if (!member) throw new Error(`Sign-up of ${email} made no workspace`);
 
   return { headers: { cookie }, userId: created.id, workspaceId: member.workspaceId, email, password };
+}
+
+export interface TestToken {
+  id: string;
+  /** What an agent sends in its Authorization header. */
+  secret: string;
+}
+
+/**
+ * Makes an agent token for the user's workspace through the app's own route.
+ * The token is read-only unless `access` gives it a daily credit limit.
+ */
+export async function createToken(
+  deps: AppDeps,
+  user: SignedInUser,
+  access: { name?: string; dailyCreditLimit?: number } = {},
+): Promise<TestToken> {
+  const response = await createApp(deps).request('/api/agent-tokens', {
+    method: 'POST',
+    headers: { ...user.headers, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      name: access.name ?? 'Test agent',
+      maySpend: access.dailyCreditLimit !== undefined,
+      dailyCreditLimit: access.dailyCreditLimit,
+    }),
+  });
+  if (response.status !== 201) {
+    throw new Error(`Creating a token answered ${response.status}: ${await response.text()}`);
+  }
+  const created = (await response.json()) as AgentTokenCreatedResponse;
+  return { id: created.token.id, secret: created.secret };
+}
+
+/** What a tool answered: whether it refused or failed, and the JSON of its text. */
+export interface ToolAnswer<Body> {
+  isError: boolean;
+  body: Body;
+  /** The text as the agent receives it. */
+  text: string;
+}
+
+export interface TestAgent {
+  client: Client;
+  /** Calls a tool and reads the JSON it answered with. */
+  call<Body = Record<string, unknown>>(name: string, input?: Record<string, unknown>): Promise<ToolAnswer<Body>>;
+  close(): Promise<void>;
+}
+
+/**
+ * Connects an MCP client to the app's agent endpoint with a token, the way an
+ * agent would, with no port: the client's requests go straight into the app.
+ * It throws when the endpoint refuses the token.
+ */
+export async function connectAgent(deps: AppDeps, secret: string): Promise<TestAgent> {
+  const app = createApp(deps);
+  const client = new Client({ name: 'test-agent', version: '1.0.0' });
+  const transport = new StreamableHTTPClientTransport(new URL('/mcp', deps.env.APP_URL), {
+    fetch: async (address, init) => app.request(address, init),
+    requestInit: { headers: { authorization: `Bearer ${secret}` } },
+  });
+  await client.connect(transport);
+
+  return {
+    client,
+    async call<Body>(name: string, input: Record<string, unknown> = {}) {
+      const result = await client.callTool({ name, arguments: input });
+      const first = result.content[0];
+      const text = first?.type === 'text' ? first.text : '';
+      return { isError: result.isError === true, body: JSON.parse(text) as Body, text };
+    },
+    close: () => client.close(),
+  };
 }

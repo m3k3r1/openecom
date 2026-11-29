@@ -596,3 +596,44 @@ export interface DiscoverSearchResponse {
   /** The credits the data source charged for this answer. */
   creditsUsed: number;
 }
+
+/**
+ * One agent token: what an AI agent sends to reach the workspace through the
+ * agent endpoint at `/mcp`. The secret is not part of it. The app keeps a
+ * hash of the secret, so it can never show the secret again.
+ */
+export interface AgentTokenSummary {
+  id: string;
+  /** The name the user gave it, to tell the tokens apart. */
+  name: string;
+  /**
+   * Whether the token may cause requests that cost credits: a keyword search,
+   * and adding a competitor with its first load. A token that may not can
+   * only read what the workspace holds.
+   */
+  maySpend: boolean;
+  /**
+   * The most credits the token's requests may cost in one day, which runs
+   * from midnight to midnight UTC. Null for a token that may not spend.
+   */
+  dailyCreditLimit: number | null;
+  createdAt: number;
+  /** When an agent last reached the app with the token, in milliseconds since 1970. Null when none has. */
+  lastUsedAt: number | null;
+}
+
+/** The answer of `GET /api/agent-tokens`: the tokens that are not revoked, the newest first. */
+export interface AgentTokenListResponse {
+  tokens: AgentTokenSummary[];
+}
+
+/**
+ * The answer of `POST /api/agent-tokens`. The request takes `name`, and for a
+ * token that may spend also `maySpend: true` and a `dailyCreditLimit` of at
+ * least 1. This answer is the only place the secret ever appears.
+ */
+export interface AgentTokenCreatedResponse {
+  token: AgentTokenSummary;
+  /** What the agent sends as `Authorization: Bearer <secret>`. Show it once: it cannot be read again. */
+  secret: string;
+}

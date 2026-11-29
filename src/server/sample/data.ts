@@ -4,8 +4,9 @@
 // its own yet, so a first visit shows a working tracker.
 //
 // Nothing here is stored. The set is built in memory for the time it is read
-// at, in the shapes the readers in ../tracker return, and only the read
-// routes know it. A digest or an agent never sees it.
+// at, in the shapes the readers in ../tracker return. The read routes and the
+// agent tools answer from it, each marking it as sample. A digest never
+// carries it.
 //
 // Every store, product, text and address below is invented. The stores are on
 // `.example` domains, and the images are drawn placeholders in

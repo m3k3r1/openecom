@@ -1,0 +1,2 @@
+ALTER TABLE `competitor` ADD `added_by_token_id` text REFERENCES `agent_token`(`id`) ON UPDATE no action ON DELETE set null;--> statement-breakpoint
+ALTER TABLE `competitor` ADD `first_load_reserved_credits` integer;

@@ -333,6 +333,13 @@ export interface NewCompetitor {
   /** A two-letter country code in upper case, or `ALL`. */
   country: string;
   loadStoppedCreatives: boolean;
+  /**
+   * Set when an agent token adds the competitor: the token, and the credits
+   * its first load is estimated to cost. That load is then recorded under the
+   * token, and the credits count against the token's daily limit until the
+   * load is done. The caller checks the limit in the same transaction.
+   */
+  addedBy?: { tokenId: string; firstLoadCredits: number };
 }
 
 /**
@@ -379,6 +386,9 @@ export function addCompetitor(
         loadStoppedCreatives: input.loadStoppedCreatives,
         refreshIntervalHours: DEFAULT_REFRESH_INTERVAL_HOURS,
         nextRunAt: pageId === null ? null : now,
+        addedByTokenId: input.addedBy?.tokenId ?? null,
+        // A competitor with no page has no first load to reserve for.
+        firstLoadReservedCredits: pageId === null ? null : (input.addedBy?.firstLoadCredits ?? null),
         createdAt: now,
       })
       .returning()
@@ -439,6 +449,9 @@ export function updateCompetitor(
       // The stored creatives were read for the old country. Read as a refresh,
       // the new list would show most of them as gone and the rest as new.
       set.firstLoadDone = false;
+      // The load that follows is the user's. What an agent token had reserved
+      // for the first load it asked for no longer waits for anything.
+      set.firstLoadReservedCredits = null;
     }
 
     let pageId = row.pageId;

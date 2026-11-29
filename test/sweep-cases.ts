@@ -27,7 +27,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AppDeps } from '../src/server/app';
 import { mediaFolder } from '../src/server/db/client';
-import { competitor, creative, creativeMedia, mediaFile } from '../src/server/db/schema';
+import { agentToken, competitor, creative, creativeMedia, mediaFile } from '../src/server/db/schema';
 import { jpegBytes } from './fake-media';
 import type { SignedInUser } from './helpers';
 
@@ -92,7 +92,23 @@ function theirStoredFile(context: SweepContext): string {
   return `http://localhost/api/media/${hash}`;
 }
 
+/** The address of an agent token that belongs to the second workspace. */
+function theirToken({ deps, second }: SweepContext): string {
+  const id = deps.db
+    .insert(agentToken)
+    .values({
+      workspaceId: second.workspaceId,
+      name: 'Theirs',
+      tokenHash: createHash('sha256').update(`a token of ${second.workspaceId}`).digest('hex'),
+      createdAt: Date.now(),
+    })
+    .returning()
+    .get().id;
+  return `http://localhost/api/agent-tokens/${id}`;
+}
+
 export const sweepCases: Record<string, SweepCase> = {
+  'DELETE /api/agent-tokens/:id': (context) => new Request(theirToken(context), { method: 'DELETE' }),
   'GET /api/competitors/:id': (context) => new Request(theirCompetitor(context)),
   'PATCH /api/competitors/:id': (context) =>
     new Request(theirCompetitor(context), {

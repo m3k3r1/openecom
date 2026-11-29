@@ -5,6 +5,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
 import { type AppDeps, createApp } from './app';
 import { createAuth } from './auth/auth';
+import { tokenSpendGuard } from './auth/tokens';
 import { openDatabase } from './db/client';
 import { loadEnv } from './env';
 import { createMailer } from './mail';
@@ -17,7 +18,8 @@ const env = loadEnv();
 const database = openDatabase(env.DATA_DIR);
 const sendMail = env.mail && createMailer(env.mail);
 const auth = createAuth({ env, db: database.db, sendMail });
-const vexqo = createVexqoProvider({ env, db: database.db });
+// A request that an agent token causes has to fit into the token's daily credit limit.
+const vexqo = createVexqoProvider({ env, db: database.db, guards: [tokenSpendGuard({ db: database.db })] });
 const deps: AppDeps = { env, db: database.db, auth, sendMail, vexqo, media: systemMediaAccess() };
 const app = createApp(deps);
 // What the server does on a schedule. A part that has more such work adds its task here.
@@ -26,8 +28,8 @@ const scheduler = createScheduler([accountCheckTask(deps), refreshTask(deps), di
 const server = createAdaptorServer({ fetch: app.fetch }) as Server;
 
 // A path under /api never falls through to the web app, so an unknown one
-// answers 404 and not a page.
-const isWebPath = (path: string) => !path.startsWith('/api/');
+// answers 404 and not a page. Neither does the agent endpoint.
+const isWebPath = (path: string) => !path.startsWith('/api/') && path !== '/mcp';
 
 if (process.env.NODE_ENV === 'production') {
   // Serve the built web app from dist/web, relative to the folder the server

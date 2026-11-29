@@ -119,6 +119,15 @@ export const competitor = sqliteTable(
     missedRuns: integer('missed_runs').notNull().default(0),
     firstLoadDone: integer('first_load_done', { mode: 'boolean' }).notNull().default(false),
     staleNotifiedAt: integer('stale_notified_at'),
+    /** The agent token that added the competitor. Null for one a user added. */
+    addedByTokenId: text('added_by_token_id').references(() => agentToken.id, { onDelete: 'set null' }),
+    /**
+     * The credits the first load was estimated to cost when a token added the
+     * competitor. They count against that token's daily limit until the first
+     * load is done, and that load is recorded under the token. Null for a
+     * first load that no token asked for.
+     */
+    firstLoadReservedCredits: integer('first_load_reserved_credits'),
     createdAt: integer('created_at').notNull(),
   },
   (table) => [

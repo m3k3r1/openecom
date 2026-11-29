@@ -13,10 +13,12 @@
 
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lte } from 'drizzle-orm';
 import type { AppDeps } from '../app';
+import { runActorOf } from '../auth/tokens';
 import { type Database, writeTransaction } from '../db/client';
 import { competitor, refreshRun, workspace } from '../db/schema';
 import { type RefreshDeps, runRefresh } from '../tracker/refresh';
 import type { RequestQueue } from '../vexqo/queue';
+import type { Actor } from '../vexqo/types';
 import { accountFailed, recheckStoppedAccounts } from './credit-state';
 
 const TICK_MS = 60 * 1000;
@@ -91,6 +93,11 @@ export function createScheduler(tasks: TickTask[]): Scheduler {
 interface Claim {
   competitorId: string;
   workspaceId: string;
+  /**
+   * Who the run is recorded under: the schedule, or the agent token that
+   * added the competitor when the run is the first load that token asked for.
+   */
+  actor: Actor;
 }
 
 /**
@@ -210,7 +217,7 @@ function claimDue({ db, vexqo }: Pick<AppDeps, 'db' | 'vexqo'>, going: ReadonlyS
         .set({ leaseExpiresAt: now + LEASE_MS })
         .where(eq(competitor.id, one.id))
         .run();
-      claims.push({ competitorId: one.id, workspaceId: one.workspaceId });
+      claims.push({ competitorId: one.id, workspaceId: one.workspaceId, actor: runActorOf(tx, one.id) });
     }
     return claims;
   });
@@ -228,7 +235,7 @@ export function refreshTask(deps: RefreshDeps): TickTask {
   async function run(claim: Claim, now: number): Promise<void> {
     going.add(claim.competitorId);
     try {
-      const outcome = await runRefresh(deps, claim.competitorId, now, { kind: 'schedule' });
+      const outcome = await runRefresh(deps, claim.competitorId, now, claim.actor);
       if (outcome.state === 'failed' && (outcome.kind === 'key_refused' || outcome.kind === 'out_of_credits')) {
         accountFailed(deps.db, claim.workspaceId, { kind: outcome.kind, creditsNeeded: outcome.creditsNeeded }, now);
       }

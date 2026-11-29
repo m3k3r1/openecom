@@ -4,12 +4,14 @@ import { type AppEnv, resolveSession } from './auth/workspace';
 import type { Database } from './db/client';
 import type { Env } from './env';
 import type { SendMail } from './mail';
+import { mcpRoutes } from './mcp/server';
 import { appStateRoutes } from './routes/app-state';
 import { competitorRoutes } from './routes/competitors';
 import { digestSettingsRoutes } from './routes/digest-settings';
 import { discoverRoutes } from './routes/discover';
 import { mediaRoutes } from './routes/media';
 import { settingsRoutes } from './routes/settings';
+import { agentTokenRoutes } from './routes/tokens';
 import { usageRoutes } from './routes/usage';
 import type { MediaAccess } from './tracker/media';
 import type { VexqoProvider } from './vexqo/provider';
@@ -55,6 +57,7 @@ export function createApp(deps: AppDeps) {
   // above never get here, because they answer without calling the next handler.
   app.use('/api/*', resolveSession(deps));
 
+  app.route('/api/agent-tokens', agentTokenRoutes(deps));
   app.route('/api/app-state', appStateRoutes(deps));
   app.route('/api/competitors', competitorRoutes(deps));
   app.route('/api/discover', discoverRoutes(deps));
@@ -62,6 +65,10 @@ export function createApp(deps: AppDeps) {
   app.route('/api/settings', settingsRoutes(deps));
   app.route('/api/settings/digest', digestSettingsRoutes(deps));
   app.route('/api/usage', usageRoutes(deps));
+
+  // The agent endpoint. It is outside /api/ on purpose: it reads no session,
+  // only the agent token a request carries.
+  app.route('/mcp', mcpRoutes(deps));
 
   return app;
 }
