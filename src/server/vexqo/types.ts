@@ -96,6 +96,15 @@ export interface CreativeList {
   pagingError: Error | null;
   /** The count the library gives for the whole result, when it gave one. */
   totalResults: number | null;
+  /**
+   * Where a later read continues, as the data source gave it: pass it back
+   * with the same parameters. Null when the read reached the end of the list.
+   * After a read that stopped on an error, it is the cursor of the page that
+   * failed.
+   */
+  nextCursor: string | null;
+  /** The credits the answers of this read reported, added up. */
+  creditsUsed: number;
 }
 
 export interface ProductVariant {

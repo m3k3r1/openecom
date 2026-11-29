@@ -546,3 +546,53 @@ export interface ApiError {
   /** With `OUT_OF_CREDITS`: the credits the account has left. */
   balance?: number | null;
 }
+
+/** One creative of a keyword search result. It is read once and not stored, so its image is the library's own address. */
+export interface DiscoverCreative {
+  /** The id Meta's library gives the creative. */
+  libraryId: string;
+  /** The start time the library reports, in milliseconds since 1970. Null when it gave none. */
+  startedAt: number | null;
+  /** The texts are the words of the party behind the creative. Show them as plain text. */
+  text: string | null;
+  title: string | null;
+  /** The addresses the creative leads to. Check that one is http or https before showing it as a link. */
+  links: string[];
+  /** The first image of the creative, or the still image of its video. Null when it has none. */
+  imageUrl: string | null;
+}
+
+/** The creatives of one page among the results of a keyword search. */
+export interface DiscoverGroup {
+  page: PageSummary;
+  /** How many of the creatives this answer returned belong to the page. It is not the page's total. */
+  creativeCount: number;
+  /** The domain most of the page's creatives lead to. Null when none leads to a web address. */
+  domain: string | null;
+  /** The creatives that run longest first. One with no start date comes last. */
+  creatives: DiscoverCreative[];
+  /** Whether the workspace follows this page already. */
+  tracked: boolean;
+  /** With `tracked`: the id of the competitor that follows the page. */
+  competitorId: string | null;
+}
+
+/**
+ * The answer of `POST /api/discover/search`. The groups are ordered by the
+ * longest-running creative of each. With a cursor, the groups hold only the
+ * creatives of that load, so the same page can come back in a later load and
+ * the web app merges the two by `page.id` and drops a repeated `libraryId`.
+ */
+export interface DiscoverSearchResponse {
+  groups: DiscoverGroup[];
+  /** Pass as `cursor`, with the same query and country, to load the next creatives. Null when there are no more. */
+  nextCursor: string | null;
+  /**
+   * True when the request carried a cursor that is no longer kept. The groups
+   * are then those of a new search from the top, and replace what the web
+   * app holds.
+   */
+  restarted: boolean;
+  /** The credits the data source charged for this answer. */
+  creditsUsed: number;
+}

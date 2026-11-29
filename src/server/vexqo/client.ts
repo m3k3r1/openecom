@@ -104,6 +104,13 @@ export interface CreativeSearchInput {
   country?: string;
   /** The most creatives to return. 30 when left out. */
   limit?: number;
+  /**
+   * The `nextCursor` of an earlier search with the same `query` and
+   * `country`. The search then returns the creatives that follow that one.
+   * A cursor that is no longer kept throws a `CursorExpiredError`, because
+   * starting over would hand the caller creatives it already has.
+   */
+  cursor?: string;
 }
 
 export interface VexqoClient {
@@ -146,6 +153,7 @@ interface ListPage {
   nextCursor: string | null;
   refusedRequests: number;
   totalResults: number | null;
+  creditsUsed: number;
 }
 
 function wholeNumber(header: string | null): number | null {
@@ -316,19 +324,22 @@ export function createVexqoClient(options: VexqoClientOptions): VexqoClient {
       nextCursor: text(information.next_cursor),
       refusedRequests: count(information.refused_requests) ?? 0,
       totalResults: count(information.total_results),
+      creditsUsed: answer.creditsUsed,
     };
   }
 
   /**
    * Reads a list page by page, up to `max` creatives. Each page is asked for
    * with the same parameters and the cursor of the page before, as the API
-   * requires.
+   * requires. With `startCursor` the first page is the one that cursor points
+   * at, and an expired `startCursor` is the caller's to handle.
    */
   async function readList(
     call: VexqoCall,
     base: ListQuery,
     max: number,
     context: RequestContext,
+    startCursor: string | null = null,
   ): Promise<CreativeList> {
     const creatives = new Map<string, Creative>();
     // The library's list is live: a creative can move while it is read and
@@ -338,7 +349,10 @@ export function createVexqoClient(options: VexqoClientOptions): VexqoClient {
     let complete = true;
     let pagingError: Error | null = null;
     let totalResults: number | null = null;
-    let cursor: string | null = null;
+    let cursor: string | null = startCursor;
+    // Where a later read continues: the cursor the last page read gave.
+    let resumeFrom: string | null = null;
+    let creditsUsed = 0;
     let pagesRead = 0;
     let restarted = false;
 
@@ -353,7 +367,7 @@ export function createVexqoClient(options: VexqoClientOptions): VexqoClient {
         page = await listPage(call, query, context);
         mapped = page.records.map(mapCreative);
       } catch (error) {
-        if (error instanceof CursorExpiredError && cursor !== null && !restarted) {
+        if (error instanceof CursorExpiredError && pagesRead > 0 && cursor !== null && !restarted) {
           // The API keeps a cursor for a limited time. The read starts over
           // once. What was read stays, and the second pass adds the rest.
           restarted = true;
@@ -367,6 +381,8 @@ export function createVexqoClient(options: VexqoClientOptions): VexqoClient {
         break;
       }
       pagesRead += 1;
+      creditsUsed += page.creditsUsed;
+      resumeFrom = page.nextCursor;
       totalResults ??= page.totalResults;
       if (page.refusedRequests > 0) complete = false;
 
@@ -387,12 +403,20 @@ export function createVexqoClient(options: VexqoClientOptions): VexqoClient {
         // The cursor led to creatives this pass already read. Going on could
         // circle through the same pages and pay for each one again.
         complete = false;
+        resumeFrom = null;
         break;
       }
       cursor = page.nextCursor;
     }
 
-    return { creatives: [...creatives.values()].slice(0, max), complete, pagingError, totalResults };
+    return {
+      creatives: [...creatives.values()].slice(0, max),
+      complete,
+      pagingError,
+      totalResults,
+      nextCursor: resumeFrom,
+      creditsUsed,
+    };
   }
 
   return {
@@ -417,6 +441,7 @@ export function createVexqoClient(options: VexqoClientOptions): VexqoClient {
         { q: input.query, country: (input.country ?? 'ALL').toUpperCase(), active_status: 'active', view: 'raw' },
         input.limit ?? DEFAULT_SEARCH_LIMIT,
         context,
+        input.cursor ?? null,
       );
     },
 

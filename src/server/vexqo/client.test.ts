@@ -335,8 +335,71 @@ describe('searching by keyword', () => {
 
     const result = await client.searchCreatives({ query: 'nothing matches this' }, USER);
 
-    expect(result).toEqual({ creatives: [], complete: true, pagingError: null, totalResults: 0 });
+    expect(result).toEqual({
+      creatives: [],
+      complete: true,
+      pagingError: null,
+      totalResults: 0,
+      nextCursor: null,
+      creditsUsed: 1,
+    });
     expect(fake.requests[0]?.query.limit).toBe('30');
+  });
+
+  it('gives the cursor to read on from, and continues a search from it with the same parameters', async () => {
+    const { fake, client } = setup();
+    const records = rawCreatives(75);
+    fake.setSearch('trail pack', records);
+
+    const first = await client.searchCreatives({ query: 'trail pack', country: 'de' }, USER);
+    expect(first.creatives.map((creative) => creative.libraryId)).toEqual(ids(records).slice(0, 30));
+    expect(first.nextCursor).not.toBeNull();
+
+    const second = await client.searchCreatives(
+      { query: 'trail pack', country: 'de', cursor: first.nextCursor ?? '' },
+      USER,
+    );
+    expect(second.creatives.map((creative) => creative.libraryId)).toEqual(ids(records).slice(30, 60));
+    expect(second.nextCursor).not.toBeNull();
+
+    const third = await client.searchCreatives(
+      { query: 'trail pack', country: 'de', cursor: second.nextCursor ?? '' },
+      USER,
+    );
+    expect(third.creatives.map((creative) => creative.libraryId)).toEqual(ids(records).slice(60));
+    expect(third.nextCursor).toBeNull();
+
+    expect(fake.requests).toHaveLength(3);
+    const { cursor, ...withoutCursor } = fake.requests[1]?.query ?? {};
+    expect(cursor).toBe(first.nextCursor);
+    expect(withoutCursor).toEqual(fake.requests[0]?.query);
+    for (const request of fake.requests) {
+      expect(Object.keys(request.query).filter((name) => !DOCUMENTED_LIST_PARAMETERS.includes(name))).toEqual([]);
+    }
+  });
+
+  it('reports the credits the answers charged', async () => {
+    const { fake, client } = setup();
+    fake.setSearch('trail pack', rawCreatives(75));
+
+    const first = await client.searchCreatives({ query: 'trail pack' }, USER);
+    const last = await client.searchCreatives({ query: 'trail pack', cursor: first.nextCursor ?? '', limit: 100 }, USER);
+
+    expect(first.creditsUsed).toBe(3);
+    expect(last.creditsUsed).toBe(5);
+    expect(fake.creditsCharged).toBe(8);
+  });
+
+  it('tells the caller that a cursor it was given has expired, and does not restart the search itself', async () => {
+    const { fake, client } = setup();
+    fake.setSearch('trail pack', rawCreatives(75));
+    const first = await client.searchCreatives({ query: 'trail pack' }, USER);
+    fake.failNext('cursor_expired');
+
+    await expect(
+      client.searchCreatives({ query: 'trail pack', cursor: first.nextCursor ?? '' }, USER),
+    ).rejects.toBeInstanceOf(CursorExpiredError);
+    expect(fake.requests).toHaveLength(2);
   });
 });
 
