@@ -30,7 +30,7 @@ type Headers = Record<string, string>;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The sample competitors, in the order the watchlist shows them.
-const SAMPLE_IDS = ['sample-brassfinch', 'sample-dewmere', 'sample-tarnfell'];
+const SAMPLE_IDS = ['sample-brassfinch', 'sample-pellwick', 'sample-tarnfell'];
 
 const PUBLIC_FOLDER = join(import.meta.dirname, '../../web/public');
 

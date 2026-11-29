@@ -343,10 +343,10 @@ const starterTrio: ReadProductSpec = {
   changes: [{ daysAgo: 3, state: 'out_of_stock' }],
 };
 
-const dewmere: StoreSpec = {
-  slug: 'dewmere',
-  name: 'Dewmere Skin',
-  domain: 'dewmere.example',
+const pellwick: StoreSpec = {
+  slug: 'pellwick',
+  name: 'Pellwick Skin',
+  domain: 'pellwick.example',
   pageId: '900000000000000000002',
   country: 'GB',
   watchedDays: 34,
@@ -392,7 +392,7 @@ const dewmere: StoreSpec = {
     {
       number: 5,
       started: 37,
-      text: 'New to Dewmere? Start with the trio: cleanser, cream and night oil for £49.',
+      text: 'New to Pellwick? Start with the trio: cleanser, cream and night oil for £49.',
       title: 'The Starter Trio',
       description: 'Save £13 on the three',
       links: [starterTrio],
@@ -543,7 +543,7 @@ const brassfinch: StoreSpec = {
   ],
 };
 
-const STORES = [brassfinch, dewmere, tarnfell];
+const STORES = [brassfinch, pellwick, tarnfell];
 
 function sampleIdOf(store: StoreSpec): string {
   return `sample-${store.slug}`;
