@@ -1,0 +1,583 @@
+{
+  "page_id": "700100200301",
+  "live": [
+    {
+      "ad_archive_id": "900800700601",
+      "ad_library_url": "https://www.facebook.com/ads/library/?id=900800700601",
+      "page_id": "700100200301",
+      "page_name": "Fixture Trail Co",
+      "is_active": true,
+      "start_date": 1792652400,
+      "start_date_formatted": "2026-10-22T07:00:00.000Z",
+      "end_date": 1795852800,
+      "end_date_formatted": "2026-11-28T08:00:00.000Z",
+      "collation_count": 1,
+      "collation_id": "1011800700601",
+      "publisher_platform": [
+        "FACEBOOK",
+        "INSTAGRAM"
+      ],
+      "snapshot": {
+        "page_id": "700100200301",
+        "page_name": "Fixture Trail Co",
+        "page_profile_uri": "https://www.facebook.com/fixture-trail-co-example/",
+        "page_profile_picture_url": "https://media.fixture-trail.example/creatives/page-profile.jpg",
+        "page_is_deleted": false,
+        "page_like_count": 18250,
+        "page_categories": [
+          "Outdoor equipment store"
+        ],
+        "branded_content": null,
+        "byline": null,
+        "disclaimer_label": null,
+        "caption": "fixture-trail.example",
+        "cta_type": "SHOP_NOW",
+        "display_format": "IMAGE",
+        "images": [
+          {
+            "original_image_url": "https://media.fixture-trail.example/creatives/c601-original.jpg",
+            "resized_image_url": "https://media.fixture-trail.example/creatives/c601-resized.jpg",
+            "watermarked_resized_image_url": "",
+            "image_crops": []
+          }
+        ],
+        "videos": [],
+        "cards": [],
+        "extra_images": [],
+        "extra_videos": [],
+        "extra_links": [],
+        "extra_texts": [],
+        "body": {
+          "text": "Packs for long days out. The Ridge Daypack carries 22 litres and weighs 640 grams."
+        },
+        "title": "Ridge Daypack 22L",
+        "link_description": "Free returns for 60 days",
+        "cta_text": "Shop now",
+        "link_url": "https://fixture-trail.example/products/ridge-daypack"
+      },
+      "categories": [
+        "UNKNOWN"
+      ],
+      "contains_digital_created_media": false,
+      "contains_sensitive_content": false,
+      "currency": "",
+      "spend": null,
+      "reach_estimate": null,
+      "impressions_with_index": {
+        "impressions_text": null,
+        "impressions_index": -1
+      },
+      "is_aaa_eligible": false,
+      "targeted_or_reached_countries": []
+    },
+    {
+      "ad_archive_id": "900800700602",
+      "ad_library_url": "https://www.facebook.com/ads/library/?id=900800700602",
+      "page_id": "700100200301",
+      "page_name": "Fixture Trail Co",
+      "is_active": true,
+      "start_date": 1793692800,
+      "start_date_formatted": "2026-11-03T08:00:00.000Z",
+      "end_date": 1795852800,
+      "end_date_formatted": "2026-11-28T08:00:00.000Z",
+      "collation_count": 1,
+      "collation_id": "1011800700602",
+      "publisher_platform": [
+        "FACEBOOK",
+        "INSTAGRAM",
+        "THREADS"
+      ],
+      "snapshot": {
+        "page_id": "700100200301",
+        "page_name": "Fixture Trail Co",
+        "page_profile_uri": "https://www.facebook.com/fixture-trail-co-example/",
+        "page_profile_picture_url": "https://media.fixture-trail.example/creatives/page-profile.jpg",
+        "page_is_deleted": false,
+        "page_like_count": 18250,
+        "page_categories": [
+          "Outdoor equipment store"
+        ],
+        "branded_content": null,
+        "byline": null,
+        "disclaimer_label": null,
+        "caption": "fixture-trail.example",
+        "cta_type": "SHOP_NOW",
+        "display_format": "VIDEO",
+        "images": [],
+        "videos": [
+          {
+            "video_hd_url": "https://media.fixture-trail.example/creatives/c602-hd.mp4",
+            "video_sd_url": "https://media.fixture-trail.example/creatives/c602-sd.mp4",
+            "video_preview_image_url": "https://media.fixture-trail.example/creatives/c602-preview.jpg",
+            "watermarked_video_hd_url": "",
+            "watermarked_video_sd_url": ""
+          }
+        ],
+        "cards": [],
+        "extra_images": [],
+        "extra_videos": [],
+        "extra_links": [],
+        "extra_texts": [],
+        "body": {
+          "text": "Cold for 24 hours. See the Summit Bottle on the trail."
+        },
+        "title": "Summit Bottle 750 ml",
+        "link_description": "Keeps drinks cold for a day",
+        "cta_text": "Shop now",
+        "link_url": "https://fixture-trail.example/products/summit-bottle?variant=44000000000011"
+      },
+      "categories": [
+        "UNKNOWN"
+      ],
+      "contains_digital_created_media": false,
+      "contains_sensitive_content": false,
+      "currency": "",
+      "spend": null,
+      "reach_estimate": null,
+      "impressions_with_index": {
+        "impressions_text": null,
+        "impressions_index": -1
+      },
+      "is_aaa_eligible": false,
+      "targeted_or_reached_countries": []
+    },
+    {
+      "ad_archive_id": "900800700603",
+      "ad_library_url": "https://www.facebook.com/ads/library/?id=900800700603",
+      "page_id": "700100200301",
+      "page_name": "Fixture Trail Co",
+      "is_active": true,
+      "start_date": 1791183600,
+      "start_date_formatted": "2026-10-05T07:00:00.000Z",
+      "end_date": 1795852800,
+      "end_date_formatted": "2026-11-28T08:00:00.000Z",
+      "collation_count": 3,
+      "collation_id": "1011800700603",
+      "publisher_platform": [
+        "FACEBOOK",
+        "INSTAGRAM"
+      ],
+      "snapshot": {
+        "page_id": "700100200301",
+        "page_name": "Fixture Trail Co",
+        "page_profile_uri": "https://www.facebook.com/fixture-trail-co-example/",
+        "page_profile_picture_url": "https://media.fixture-trail.example/creatives/page-profile.jpg",
+        "page_is_deleted": false,
+        "page_like_count": 18250,
+        "page_categories": [
+          "Outdoor equipment store"
+        ],
+        "branded_content": null,
+        "byline": null,
+        "disclaimer_label": null,
+        "caption": "fixture-trail.example",
+        "cta_type": "SHOP_NOW",
+        "display_format": "CAROUSEL",
+        "images": [],
+        "videos": [],
+        "cards": [
+          {
+            "caption": "fixture-trail.example",
+            "cta_type": "SHOP_NOW",
+            "cta_text": "Shop Now",
+            "original_image_url": "https://media.fixture-trail.example/creatives/c603-1-original.jpg",
+            "resized_image_url": "https://media.fixture-trail.example/creatives/c603-1-resized.jpg",
+            "watermarked_resized_image_url": "",
+            "image_crops": [],
+            "video_hd_url": null,
+            "video_sd_url": null,
+            "video_preview_image_url": null,
+            "watermarked_video_hd_url": null,
+            "watermarked_video_sd_url": null,
+            "body": "Three ways to carry less this autumn.",
+            "title": "Ridge Daypack 22L",
+            "link_description": "From $89",
+            "link_url": "https://fixture-trail.example/products/ridge-daypack"
+          },
+          {
+            "caption": "fixture-trail.example",
+            "cta_type": "SHOP_NOW",
+            "cta_text": "Shop Now",
+            "original_image_url": "https://media.fixture-trail.example/creatives/c603-2-original.jpg",
+            "resized_image_url": "https://media.fixture-trail.example/creatives/c603-2-resized.jpg",
+            "watermarked_resized_image_url": "",
+            "image_crops": [],
+            "video_hd_url": null,
+            "video_sd_url": null,
+            "video_preview_image_url": null,
+            "watermarked_video_hd_url": null,
+            "watermarked_video_sd_url": null,
+            "body": "Three ways to carry less this autumn.",
+            "title": "Summit Bottle 750 ml",
+            "link_description": "From $32",
+            "link_url": "https://fixture-trail.example/products/summit-bottle"
+          },
+          {
+            "caption": "fixture-trail.example",
+            "cta_type": "SHOP_NOW",
+            "cta_text": "Shop Now",
+            "original_image_url": "https://media.fixture-trail.example/creatives/c603-3-original.jpg",
+            "resized_image_url": "https://media.fixture-trail.example/creatives/c603-3-resized.jpg",
+            "watermarked_resized_image_url": "",
+            "image_crops": [],
+            "video_hd_url": null,
+            "video_sd_url": null,
+            "video_preview_image_url": null,
+            "watermarked_video_hd_url": null,
+            "watermarked_video_sd_url": null,
+            "body": "Three ways to carry less this autumn.",
+            "title": "Trail Cap",
+            "link_description": "From $24",
+            "link_url": "https://fixture-trail.example/products/trail-cap"
+          }
+        ],
+        "extra_images": [],
+        "extra_videos": [],
+        "extra_links": [],
+        "extra_texts": [],
+        "body": {
+          "text": "Three ways to carry less this autumn."
+        },
+        "title": "The autumn kit",
+        "link_description": null,
+        "cta_text": "Shop now",
+        "link_url": "https://fixture-trail.example/collections/autumn-kit"
+      },
+      "categories": [
+        "UNKNOWN"
+      ],
+      "contains_digital_created_media": false,
+      "contains_sensitive_content": false,
+      "currency": "",
+      "spend": null,
+      "reach_estimate": null,
+      "impressions_with_index": {
+        "impressions_text": null,
+        "impressions_index": -1
+      },
+      "is_aaa_eligible": false,
+      "targeted_or_reached_countries": []
+    },
+    {
+      "ad_archive_id": "900800700604",
+      "ad_library_url": "https://www.facebook.com/ads/library/?id=900800700604",
+      "page_id": "700100200301",
+      "page_name": "Fixture Trail Co",
+      "is_active": true,
+      "start_date": 1789369200,
+      "start_date_formatted": "2026-09-14T07:00:00.000Z",
+      "end_date": 1795852800,
+      "end_date_formatted": "2026-11-28T08:00:00.000Z",
+      "collation_count": 6,
+      "collation_id": "1011800700604",
+      "publisher_platform": [
+        "FACEBOOK",
+        "INSTAGRAM"
+      ],
+      "snapshot": {
+        "page_id": "700100200301",
+        "page_name": "Fixture Trail Co",
+        "page_profile_uri": "https://www.facebook.com/fixture-trail-co-example/",
+        "page_profile_picture_url": "https://media.fixture-trail.example/creatives/page-profile.jpg",
+        "page_is_deleted": false,
+        "page_like_count": 18250,
+        "page_categories": [
+          "Outdoor equipment store"
+        ],
+        "branded_content": null,
+        "byline": null,
+        "disclaimer_label": null,
+        "caption": "fixture-trail.example",
+        "cta_type": "SHOP_NOW",
+        "display_format": "DPA",
+        "images": [],
+        "videos": [],
+        "cards": [
+          {
+            "caption": "fixture-trail.example",
+            "cta_type": "SHOP_NOW",
+            "cta_text": "Shop Now",
+            "original_image_url": "https://media.fixture-trail.example/creatives/c604-1-original.jpg",
+            "resized_image_url": "https://media.fixture-trail.example/creatives/c604-1-resized.jpg",
+            "watermarked_resized_image_url": "",
+            "image_crops": [],
+            "video_hd_url": null,
+            "video_sd_url": null,
+            "video_preview_image_url": null,
+            "watermarked_video_hd_url": null,
+            "watermarked_video_sd_url": null,
+            "body": "Back in stock in every colour.",
+            "title": "Trail Cap",
+            "link_description": "$24",
+            "link_url": "https://fixture-trail.example/products/trail-cap"
+          },
+          {
+            "caption": "fixture-trail.example",
+            "cta_type": "SHOP_NOW",
+            "cta_text": "Shop Now",
+            "original_image_url": "https://media.fixture-trail.example/creatives/c604-2-original.jpg",
+            "resized_image_url": "https://media.fixture-trail.example/creatives/c604-2-resized.jpg",
+            "watermarked_resized_image_url": "",
+            "image_crops": [],
+            "video_hd_url": null,
+            "video_sd_url": null,
+            "video_preview_image_url": null,
+            "watermarked_video_hd_url": null,
+            "watermarked_video_sd_url": null,
+            "body": "Back in stock in every colour.",
+            "title": "Camp Mug",
+            "link_description": "$18",
+            "link_url": "https://fixture-trail.example/products/camp-mug"
+          }
+        ],
+        "extra_images": [],
+        "extra_videos": [],
+        "extra_links": [],
+        "extra_texts": [],
+        "body": {
+          "text": "{{product.brand}}"
+        },
+        "title": "{{product.name}}",
+        "link_description": "{{product.description}}",
+        "cta_text": "Shop now",
+        "link_url": "https://fixture-trail.example/"
+      },
+      "categories": [
+        "UNKNOWN"
+      ],
+      "contains_digital_created_media": false,
+      "contains_sensitive_content": false,
+      "currency": "",
+      "spend": null,
+      "reach_estimate": null,
+      "impressions_with_index": {
+        "impressions_text": null,
+        "impressions_index": -1
+      },
+      "is_aaa_eligible": false,
+      "targeted_or_reached_countries": []
+    },
+    {
+      "ad_archive_id": "900800700605",
+      "ad_library_url": "https://www.facebook.com/ads/library/?id=900800700605",
+      "page_id": "700100200301",
+      "page_name": "Fixture Trail Co",
+      "is_active": true,
+      "start_date": 1794902400,
+      "start_date_formatted": "2026-11-17T08:00:00.000Z",
+      "end_date": 1795852800,
+      "end_date_formatted": "2026-11-28T08:00:00.000Z",
+      "collation_count": 1,
+      "collation_id": "1011800700605",
+      "publisher_platform": [
+        "FACEBOOK",
+        "INSTAGRAM"
+      ],
+      "snapshot": {
+        "page_id": "700100200301",
+        "page_name": "Fixture Trail Co",
+        "page_profile_uri": "https://www.facebook.com/fixture-trail-co-example/",
+        "page_profile_picture_url": "https://media.fixture-trail.example/creatives/page-profile.jpg",
+        "page_is_deleted": false,
+        "page_like_count": 18250,
+        "page_categories": [
+          "Outdoor equipment store"
+        ],
+        "branded_content": null,
+        "byline": null,
+        "disclaimer_label": null,
+        "caption": "fixture-trail.example",
+        "cta_type": "SHOP_NOW",
+        "display_format": "DCO",
+        "images": [],
+        "videos": [],
+        "cards": [
+          {
+            "caption": "fixture-trail.example",
+            "cta_type": "LEARN_MORE",
+            "cta_text": "Learn more",
+            "original_image_url": null,
+            "resized_image_url": null,
+            "watermarked_resized_image_url": null,
+            "image_crops": [],
+            "video_hd_url": "https://media.fixture-trail.example/creatives/c605-hd.mp4",
+            "video_sd_url": "https://media.fixture-trail.example/creatives/c605-sd.mp4",
+            "video_preview_image_url": "https://media.fixture-trail.example/creatives/c605-preview.jpg",
+            "watermarked_video_hd_url": "",
+            "watermarked_video_sd_url": "",
+            "body": "We repair what we sell. Send a pack back and we fix it.",
+            "title": "The repair programme",
+            "link_description": "How it works",
+            "link_url": "https://fixture-trail.example/pages/repair-programme"
+          }
+        ],
+        "extra_images": [],
+        "extra_videos": [],
+        "extra_links": [],
+        "extra_texts": [],
+        "body": {
+          "text": "{{product.brand}}"
+        },
+        "title": "{{product.name}}",
+        "link_description": "{{product.description}}",
+        "cta_text": "Learn more",
+        "link_url": "https://fixture-trail.example/pages/repair-programme"
+      },
+      "categories": [
+        "UNKNOWN"
+      ],
+      "contains_digital_created_media": false,
+      "contains_sensitive_content": false,
+      "currency": "",
+      "spend": null,
+      "reach_estimate": null,
+      "impressions_with_index": {
+        "impressions_text": null,
+        "impressions_index": -1
+      },
+      "is_aaa_eligible": false,
+      "targeted_or_reached_countries": []
+    }
+  ],
+  "stopped": [
+    {
+      "ad_archive_id": "900800700501",
+      "ad_library_url": "https://www.facebook.com/ads/library/?id=900800700501",
+      "page_id": "700100200301",
+      "page_name": "Fixture Trail Co",
+      "is_active": false,
+      "start_date": 1780297200,
+      "start_date_formatted": "2026-06-01T07:00:00.000Z",
+      "end_date": 1786777200,
+      "end_date_formatted": "2026-08-15T07:00:00.000Z",
+      "collation_count": 1,
+      "collation_id": "1011800700501",
+      "publisher_platform": [
+        "FACEBOOK",
+        "INSTAGRAM"
+      ],
+      "snapshot": {
+        "page_id": "700100200301",
+        "page_name": "Fixture Trail Co",
+        "page_profile_uri": "https://www.facebook.com/fixture-trail-co-example/",
+        "page_profile_picture_url": "https://media.fixture-trail.example/creatives/page-profile.jpg",
+        "page_is_deleted": false,
+        "page_like_count": 18250,
+        "page_categories": [
+          "Outdoor equipment store"
+        ],
+        "branded_content": null,
+        "byline": null,
+        "disclaimer_label": null,
+        "caption": "fixture-trail.example",
+        "cta_type": "SHOP_NOW",
+        "display_format": "IMAGE",
+        "images": [
+          {
+            "original_image_url": "https://media.fixture-trail.example/creatives/c501-original.jpg",
+            "resized_image_url": "https://media.fixture-trail.example/creatives/c501-resized.jpg",
+            "watermarked_resized_image_url": "",
+            "image_crops": []
+          }
+        ],
+        "videos": [],
+        "cards": [],
+        "extra_images": [],
+        "extra_videos": [],
+        "extra_links": [],
+        "extra_texts": [],
+        "body": {
+          "text": "Summer sale: 20% off every pack until Sunday."
+        },
+        "title": "Summer sale",
+        "link_description": "Ends Sunday",
+        "cta_text": "Shop now",
+        "link_url": "https://fixture-trail.example/collections/packs"
+      },
+      "categories": [
+        "UNKNOWN"
+      ],
+      "contains_digital_created_media": false,
+      "contains_sensitive_content": false,
+      "currency": "",
+      "spend": null,
+      "reach_estimate": null,
+      "impressions_with_index": {
+        "impressions_text": null,
+        "impressions_index": -1
+      },
+      "is_aaa_eligible": false,
+      "targeted_or_reached_countries": []
+    },
+    {
+      "ad_archive_id": "900800700502",
+      "ad_library_url": "https://www.facebook.com/ads/library/?id=900800700502",
+      "page_id": "700100200301",
+      "page_name": "Fixture Trail Co",
+      "is_active": false,
+      "start_date": 1783666800,
+      "start_date_formatted": "2026-07-10T07:00:00.000Z",
+      "end_date": 1793343600,
+      "end_date_formatted": "2026-10-30T07:00:00.000Z",
+      "collation_count": 1,
+      "collation_id": "1011800700502",
+      "publisher_platform": [
+        "FACEBOOK",
+        "INSTAGRAM"
+      ],
+      "snapshot": {
+        "page_id": "700100200301",
+        "page_name": "Fixture Trail Co",
+        "page_profile_uri": "https://www.facebook.com/fixture-trail-co-example/",
+        "page_profile_picture_url": "https://media.fixture-trail.example/creatives/page-profile.jpg",
+        "page_is_deleted": false,
+        "page_like_count": 18250,
+        "page_categories": [
+          "Outdoor equipment store"
+        ],
+        "branded_content": null,
+        "byline": null,
+        "disclaimer_label": null,
+        "caption": "fixture-trail.example",
+        "cta_type": "SHOP_NOW",
+        "display_format": "VIDEO",
+        "images": [],
+        "videos": [
+          {
+            "video_hd_url": "https://media.fixture-trail.example/creatives/c502-hd.mp4",
+            "video_sd_url": "https://media.fixture-trail.example/creatives/c502-sd.mp4",
+            "video_preview_image_url": "https://media.fixture-trail.example/creatives/c502-preview.jpg",
+            "watermarked_video_hd_url": "",
+            "watermarked_video_sd_url": ""
+          }
+        ],
+        "cards": [],
+        "extra_images": [],
+        "extra_videos": [],
+        "extra_links": [],
+        "extra_texts": [],
+        "body": {
+          "text": "The Camp Mug, tested at 2,000 metres."
+        },
+        "title": "Camp Mug",
+        "link_description": "Enamel on steel",
+        "cta_text": "Shop now",
+        "link_url": "https://fixture-trail.example/products/camp-mug"
+      },
+      "categories": [
+        "UNKNOWN"
+      ],
+      "contains_digital_created_media": false,
+      "contains_sensitive_content": false,
+      "currency": "",
+      "spend": null,
+      "reach_estimate": null,
+      "impressions_with_index": {
+        "impressions_text": null,
+        "impressions_index": -1
+      },
+      "is_aaa_eligible": false,
+      "targeted_or_reached_countries": []
+    }
+  ]
+}

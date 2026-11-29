@@ -1,0 +1,142 @@
+{
+  "product": {
+    "url": "https://fixture-trail.example/products/ridge-daypack",
+    "id": "7300000000001",
+    "handle": "ridge-daypack",
+    "name": "Ridge Daypack 22L",
+    "brand": "Fixture Trail Co",
+    "description": "A 22 litre pack for long days out. It weighs 640 grams and takes a 2 litre bladder.",
+    "type": "Backpacks",
+    "tags": [
+      "daypack",
+      "hiking"
+    ],
+    "options": [
+      {
+        "name": "Colour",
+        "position": 1,
+        "values": [
+          "Moss",
+          "Slate"
+        ]
+      }
+    ],
+    "price": "89.00",
+    "price_min": "89.00",
+    "price_max": "95.00",
+    "compare_at_price": "110.00",
+    "currency": "USD",
+    "available": true,
+    "images": [
+      "https://fixture-trail.example/cdn/shop/files/ridge-daypack-moss.jpg",
+      "https://fixture-trail.example/cdn/shop/files/ridge-daypack-slate.jpg"
+    ],
+    "media": [
+      {
+        "id": 31000000000001,
+        "position": 1,
+        "media_type": "image",
+        "alt": null,
+        "src": "https://fixture-trail.example/cdn/shop/files/ridge-daypack-moss.jpg",
+        "width": 1600,
+        "height": 1600
+      },
+      {
+        "id": 31000000000002,
+        "position": 2,
+        "media_type": "image",
+        "alt": null,
+        "src": "https://fixture-trail.example/cdn/shop/files/ridge-daypack-slate.jpg",
+        "width": 1600,
+        "height": 1600
+      }
+    ],
+    "variants": [
+      {
+        "id": "44000000000001",
+        "title": "Moss",
+        "option1": "Moss",
+        "option2": null,
+        "option3": null,
+        "sku": "FT-RDP-MOSS",
+        "requires_shipping": true,
+        "taxable": true,
+        "featured_image": null,
+        "available": true,
+        "name": "Ridge Daypack 22L - Moss",
+        "public_title": "Moss",
+        "options": [
+          "Moss"
+        ],
+        "price": "89.00",
+        "weight": 640,
+        "compare_at_price": "110.00",
+        "inventory_management": "shopify",
+        "barcode": "0000000000017",
+        "position": 1
+      },
+      {
+        "id": "44000000000002",
+        "title": "Slate",
+        "option1": "Slate",
+        "option2": null,
+        "option3": null,
+        "sku": "FT-RDP-SLATE",
+        "requires_shipping": true,
+        "taxable": true,
+        "featured_image": null,
+        "available": false,
+        "name": "Ridge Daypack 22L - Slate",
+        "public_title": "Slate",
+        "options": [
+          "Slate"
+        ],
+        "price": "95.00",
+        "weight": 640,
+        "compare_at_price": "110.00",
+        "inventory_management": "shopify",
+        "barcode": "0000000000024",
+        "position": 2
+      }
+    ],
+    "selected_variant_id": null,
+    "variants_complete": true,
+    "selected_variant_found": true,
+    "store": {
+      "name": "Fixture Trail Co",
+      "domain": "fixture-trail.example",
+      "social_profiles": [
+        "https://www.facebook.com/fixture-trail-co-example/",
+        "https://www.instagram.com/fixture.trail.co.example/"
+      ]
+    },
+    "raw_product": {
+      "id": 7300000000001,
+      "title": "Ridge Daypack 22L",
+      "handle": "ridge-daypack",
+      "vendor": "Fixture Trail Co",
+      "type": "Backpacks",
+      "tags": [
+        "daypack",
+        "hiking"
+      ],
+      "price": 8900,
+      "price_min": 8900,
+      "price_max": 9500,
+      "available": true,
+      "compare_at_price": 11000
+    },
+    "platform": "shopify",
+    "rating": null,
+    "review_count": null,
+    "mpn": null,
+    "source": {
+      "urls": [
+        "https://fixture-trail.example/products/ridge-daypack",
+        "https://fixture-trail.example/products/ridge-daypack.js"
+      ],
+      "observed_at": "2026-11-28T09:00:00+00:00"
+    }
+  },
+  "credits_charged": 2
+}

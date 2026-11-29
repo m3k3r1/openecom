@@ -1,0 +1,32 @@
+{
+  "account": {
+    "id": "acct_fixture_0001",
+    "name": "Fixture account",
+    "plan": "trial",
+    "status": "active"
+  },
+  "credits": {
+    "balance": 500
+  },
+  "limits": {
+    "requests_per_minute": 10,
+    "max_concurrency": 1,
+    "daily_credit_cap": null
+  },
+  "usage": {
+    "days": 30,
+    "requests": 0,
+    "charged_requests": 0,
+    "credits": 0,
+    "by_route": [],
+    "by_day": []
+  },
+  "credit_costs": {
+    "facebook_ads_per_credit": 10,
+    "facebook_ad_details": 2,
+    "facebook_page_ads": 10,
+    "product_link": 1,
+    "shopify_product": 2,
+    "product_research": 100
+  }
+}
