@@ -6,6 +6,7 @@ import type { Env } from './env';
 import type { SendMail } from './mail';
 import { appStateRoutes } from './routes/app-state';
 import { competitorRoutes } from './routes/competitors';
+import { digestSettingsRoutes } from './routes/digest-settings';
 import { mediaRoutes } from './routes/media';
 import { settingsRoutes } from './routes/settings';
 import { usageRoutes } from './routes/usage';
@@ -57,6 +58,7 @@ export function createApp(deps: AppDeps) {
   app.route('/api/competitors', competitorRoutes(deps));
   app.route('/api/media', mediaRoutes(deps));
   app.route('/api/settings', settingsRoutes(deps));
+  app.route('/api/settings/digest', digestSettingsRoutes(deps));
   app.route('/api/usage', usageRoutes(deps));
 
   return app;

@@ -410,6 +410,60 @@ export interface KeySavedResponse {
   creditsNeeded: number | null;
 }
 
+/**
+ * Why a digest did not go out. These are short words the server chose. What a
+ * mail server or Slack answered is never kept or returned.
+ * - `refused`: the other side took the connection and said no (a 404 from a webhook, a mail server that refused the message)
+ * - `rate_limited`: Slack asked to slow down
+ * - `unreachable`: no connection could be made
+ * - `timeout`: no answer came in time
+ * - `address_unreadable`: the stored Slack address cannot be decrypted, so it has to be entered again
+ */
+export type DigestFailureKind = 'refused' | 'rate_limited' | 'unreachable' | 'timeout' | 'address_unreadable';
+
+/** The last time a digest was sent to a channel, or tried. */
+export interface DigestChannelDelivery {
+  state: 'sent' | 'failed';
+  failureKind: DigestFailureKind | null;
+  /** When the last try was made. A failed digest is tried again at every tick for a few hours. */
+  attemptedAt: number;
+  /** Null when the last try failed. */
+  sentAt: number | null;
+}
+
+/**
+ * The answer of `GET /api/settings/digest` and `PUT /api/settings/digest`. A
+ * save takes the same fields, each one optional: a field that is left out
+ * keeps its value. Its names are `frequency`, `sendHour`, `weekday`,
+ * `emailEnabled`, `emailAddress`, `slackEnabled` and `slackWebhook`. A
+ * `slackWebhook` is the whole address and must start with
+ * `https://hooks.slack.com/services/`. An empty `slackWebhook` removes the
+ * address and switches Slack off, and an empty `emailAddress` does the same
+ * for email.
+ */
+export interface DigestSettingsResponse {
+  frequency: 'off' | 'daily' | 'weekly';
+  /** The hour of the day to send at, 0 to 23, in the workspace's time zone. */
+  sendHour: number;
+  /** The day a weekly digest goes out: 1 is Monday and 7 is Sunday. */
+  weekday: number;
+  /** The workspace's time zone, which the send hour is read in. */
+  timeZone: string;
+  /** Whether the server has a mail server. Without one the email channel sends nothing. */
+  mailConfigured: boolean;
+  email: {
+    enabled: boolean;
+    address: string | null;
+    lastDelivery: DigestChannelDelivery | null;
+  };
+  slack: {
+    enabled: boolean;
+    /** The webhook address as a mask. The address itself never comes back. */
+    webhook: StoredSecret;
+    lastDelivery: DigestChannelDelivery | null;
+  };
+}
+
 /** The credits a workspace used on one day for one competitor. */
 export interface UsageLine {
   /**

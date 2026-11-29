@@ -8,6 +8,7 @@ import { createAuth } from './auth/auth';
 import { openDatabase } from './db/client';
 import { loadEnv } from './env';
 import { createMailer } from './mail';
+import { digestTask } from './digest/deliver';
 import { accountCheckTask, createScheduler, refreshTask } from './scheduler/scheduler';
 import { systemMediaAccess } from './tracker/media';
 import { createVexqoProvider } from './vexqo/provider';
@@ -20,7 +21,7 @@ const vexqo = createVexqoProvider({ env, db: database.db });
 const deps: AppDeps = { env, db: database.db, auth, sendMail, vexqo, media: systemMediaAccess() };
 const app = createApp(deps);
 // What the server does on a schedule. A part that has more such work adds its task here.
-const scheduler = createScheduler([accountCheckTask(deps), refreshTask(deps)]);
+const scheduler = createScheduler([accountCheckTask(deps), refreshTask(deps), digestTask(deps)]);
 // With no `createServer` option the adaptor makes a plain HTTP server.
 const server = createAdaptorServer({ fetch: app.fetch }) as Server;
 
