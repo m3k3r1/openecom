@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDeps, signUp, type TestDeps } from '../../../test/helpers';
 import { type SweepCase, type SweepContext, sweepCases } from '../../../test/sweep-cases';
 import { createApp } from '../app';
-import { currentWorkspaceId } from './workspace';
+import { type AppEnv, currentWorkspaceId, resolveSession } from './workspace';
 
 type App = ReturnType<typeof createApp>;
 
@@ -99,9 +99,9 @@ describe('the app', () => {
   });
 });
 
-// No route of the app takes a value yet, so the sweep above has nothing to
-// ask. These tests run it on the app with a few routes added, to show that it
-// passes a route that filters by workspace and fails on each way to get it wrong.
+// These tests run the sweep on an app of their own, which has the session and
+// the routes a test adds and nothing else, to show that it passes a route that
+// filters by workspace and fails on each way to get it wrong.
 describe('the sweep', () => {
   const things = new Map<string, { workspaceId: string; name: string }>();
 
@@ -112,7 +112,8 @@ describe('the sweep', () => {
   };
 
   function appWith(addRoutes: (app: App) => void): App {
-    const app = createApp(test.deps);
+    const app: App = new Hono<AppEnv>();
+    app.use('/api/*', resolveSession(test.deps));
     addRoutes(app);
     return app;
   }

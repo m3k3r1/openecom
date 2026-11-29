@@ -23,6 +23,7 @@
 //   },
 
 import type { AppDeps } from '../src/server/app';
+import { competitor } from '../src/server/db/schema';
 import type { SignedInUser } from './helpers';
 
 export interface SweepContext {
@@ -35,4 +36,23 @@ export interface SweepContext {
 
 export type SweepCase = (context: SweepContext) => Request | Promise<Request>;
 
-export const sweepCases: Record<string, SweepCase> = {};
+/** The address of a competitor that belongs to the second workspace. */
+function theirCompetitor({ deps, second }: SweepContext): string {
+  const id = deps.db
+    .insert(competitor)
+    .values({ workspaceId: second.workspaceId, name: 'Theirs', state: 'needs_page', createdAt: Date.now() })
+    .returning()
+    .get().id;
+  return `http://localhost/api/competitors/${id}`;
+}
+
+export const sweepCases: Record<string, SweepCase> = {
+  'GET /api/competitors/:id': (context) => new Request(theirCompetitor(context)),
+  'PATCH /api/competitors/:id': (context) =>
+    new Request(theirCompetitor(context), {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Renamed' }),
+    }),
+  'DELETE /api/competitors/:id': (context) => new Request(theirCompetitor(context), { method: 'DELETE' }),
+};

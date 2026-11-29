@@ -8,12 +8,14 @@ import { createAuth } from './auth/auth';
 import { openDatabase } from './db/client';
 import { loadEnv } from './env';
 import { createMailer } from './mail';
+import { createVexqoProvider } from './vexqo/provider';
 
 const env = loadEnv();
 const database = openDatabase(env.DATA_DIR);
 const sendMail = env.mail && createMailer(env.mail);
 const auth = createAuth({ env, db: database.db, sendMail });
-const app = createApp({ env, db: database.db, auth, sendMail });
+const vexqo = createVexqoProvider({ env, db: database.db });
+const app = createApp({ env, db: database.db, auth, sendMail, vexqo });
 // With no `createServer` option the adaptor makes a plain HTTP server.
 const server = createAdaptorServer({ fetch: app.fetch }) as Server;
 

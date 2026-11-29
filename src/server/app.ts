@@ -4,6 +4,8 @@ import { type AppEnv, resolveSession } from './auth/workspace';
 import type { Database } from './db/client';
 import type { Env } from './env';
 import type { SendMail } from './mail';
+import { competitorRoutes } from './routes/competitors';
+import type { VexqoProvider } from './vexqo/provider';
 
 /**
  * What the routes and the services behind them work with. `createApp` gets
@@ -17,6 +19,11 @@ export interface AppDeps {
   auth: Auth;
   /** Sends one email. Undefined when the settings have no mail server. */
   sendMail: SendMail | undefined;
+  /**
+   * The one way to a Vexqo client. Make it with `createVexqoProvider`, once
+   * for the server, so every client of a key shares that key's queue.
+   */
+  vexqo: VexqoProvider;
 }
 
 /**
@@ -35,6 +42,8 @@ export function createApp(deps: AppDeps) {
   // Every route registered after this line can read the session. The routes
   // above never get here, because they answer without calling the next handler.
   app.use('/api/*', resolveSession(deps));
+
+  app.route('/api/competitors', competitorRoutes(deps));
 
   return app;
 }

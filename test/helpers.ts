@@ -8,9 +8,11 @@ import { eq } from 'drizzle-orm';
 import { type AppDeps, createApp } from '../src/server/app';
 import { createAuth } from '../src/server/auth/auth';
 import { openDatabase } from '../src/server/db/client';
-import { workspaceMember } from '../src/server/db/schema';
+import { encryptSecret } from '../src/server/db/crypto';
+import { workspace, workspaceMember } from '../src/server/db/schema';
 import { parseEnv } from '../src/server/env';
 import { createMailer, type MailMessage } from '../src/server/mail';
+import { createVexqoProvider } from '../src/server/vexqo/provider';
 
 // Long enough to pass the settings check, and not a real secret.
 const TEST_APP_SECRET = 'f3a9c1d27b6e4805a1c93d5e7f20b4c68d1e';
@@ -27,6 +29,19 @@ export interface TestDeps {
   cleanup(): void;
 }
 
+export interface TestDepsOptions {
+  /**
+   * What the server calls in place of `fetch` to reach Vexqo. Pass the
+   * `fetch` of a `createFakeVexqo()`. Without it, a request to Vexqo throws.
+   */
+  vexqoFetch?: typeof fetch;
+}
+
+// A test that reaches Vexqo without a fake would call the real API.
+const noVexqo: typeof fetch = async () => {
+  throw new Error('This test made a request to Vexqo. Pass the fetch of a fake to createTestDeps as `vexqoFetch`.');
+};
+
 /**
  * Returns dependencies on a new, empty database with every migration applied.
  * The database is a real file in a temporary folder of its own, so tests do
@@ -36,7 +51,7 @@ export interface TestDeps {
  * the server gets a mailer that puts each message in `mailbox` and connects
  * to nothing.
  */
-export function createTestDeps(settings: Record<string, string> = {}): TestDeps {
+export function createTestDeps(settings: Record<string, string> = {}, options: TestDepsOptions = {}): TestDeps {
   const dataDir = mkdtempSync(join(tmpdir(), 'tracker-test-'));
   const env = parseEnv({ APP_SECRET: TEST_APP_SECRET, ...settings, DATA_DIR: dataDir });
   const database = openDatabase(env.DATA_DIR);
@@ -50,15 +65,30 @@ export function createTestDeps(settings: Record<string, string> = {}): TestDeps 
       },
     });
   const auth = createAuth({ env, db: database.db, sendMail });
+  const vexqo = createVexqoProvider({ env, db: database.db, fetch: options.vexqoFetch ?? noVexqo });
 
   return {
-    deps: { env, db: database.db, auth, sendMail },
+    deps: { env, db: database.db, auth, sendMail, vexqo },
     mailbox,
     cleanup() {
       database.close();
       rmSync(dataDir, { recursive: true, force: true });
     },
   };
+}
+
+/**
+ * Stores a Vexqo API key for a workspace, encrypted as the server keeps it.
+ * On a self-hosted install a workspace reaches Vexqo with its own key, so a
+ * test stores the key of its fake here. On the hosted version the key is the
+ * `VEXQO_API_KEY` setting, and this does nothing for it.
+ */
+export function giveVexqoKey(deps: Pick<AppDeps, 'db' | 'env'>, workspaceId: string, apiKey: string): void {
+  deps.db
+    .update(workspace)
+    .set({ vexqoKeyEncrypted: encryptSecret(apiKey, deps.env.APP_SECRET) })
+    .where(eq(workspace.id, workspaceId))
+    .run();
 }
 
 /**
