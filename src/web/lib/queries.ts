@@ -3,12 +3,15 @@
 
 import { infiniteQueryOptions, type QueryClient, queryOptions } from '@tanstack/react-query';
 import type {
+  AgentTokenCreatedResponse,
+  AgentTokenListResponse,
   AppStateResponse,
   CompetitorAddedResponse,
   CompetitorListResponse,
   CompetitorPreviewResponse,
   CompetitorResponse,
   CreativeListResponse,
+  DigestSettingsResponse,
   KeySavedResponse,
   ProductListResponse,
   SettingsResponse,
@@ -154,6 +157,52 @@ export function saveKey(key: string) {
 
 export function removeKey() {
   return api('/api/settings/key', { method: 'DELETE' });
+}
+
+export const digestSettingsQuery = queryOptions({
+  queryKey: ['settings', 'digest'],
+  queryFn: ({ signal }) => api<DigestSettingsResponse>('/api/settings/digest', { signal }),
+});
+
+/**
+ * What a save of the digest settings can carry. A field that is left out
+ * keeps its value. An empty `emailAddress` or `slackWebhook` removes the
+ * address and switches its channel off.
+ */
+export interface DigestChangeInput {
+  frequency?: DigestSettingsResponse['frequency'];
+  sendHour?: number;
+  weekday?: number;
+  emailEnabled?: boolean;
+  emailAddress?: string;
+  slackEnabled?: boolean;
+  /** The whole webhook address. It is sent only when the user entered one, since the stored one never comes back. */
+  slackWebhook?: string;
+}
+
+export function changeDigestSettings(changes: DigestChangeInput) {
+  return api<DigestSettingsResponse>('/api/settings/digest', { method: 'PUT', body: changes });
+}
+
+export const agentTokensQuery = queryOptions({
+  queryKey: ['agent-tokens'],
+  queryFn: ({ signal }) => api<AgentTokenListResponse>('/api/agent-tokens', { signal }),
+});
+
+export interface NewAgentTokenInput {
+  name: string;
+  maySpend: boolean;
+  /** The credits the token may use in a day. Needed for a token that may spend, and left out otherwise. */
+  dailyCreditLimit?: number;
+}
+
+/** Makes a token. The answer carries its secret, which no later request returns. */
+export function createAgentToken(input: NewAgentTokenInput) {
+  return api<AgentTokenCreatedResponse>('/api/agent-tokens', { body: input });
+}
+
+export function revokeAgentToken(id: string) {
+  return api(`/api/agent-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 /**

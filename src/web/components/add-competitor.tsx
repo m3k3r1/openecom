@@ -9,11 +9,15 @@
 // estimate is on the screen. Three more states say what stands in the way:
 // `unreadable` for input that names nothing, `no_live_creatives` for a page
 // that runs no ads, and `credit_shortfall` for an account with too few credits.
+//
+// The flow can also start from a page the user picked elsewhere, such as a
+// result of a keyword search. It then opens on `matching`, with the lookup of
+// that page under way.
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { CircleAlert, Plus, SearchX, Store, TriangleAlert, UserRoundSearch } from 'lucide-react';
-import { type FormEvent, type ReactNode, useId, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { dataSourceName } from '../../shared/name';
 import type { CompetitorPreview } from '../../shared/types';
 import { ApiProblem, hasCode, problemMessage } from '../lib/api';
@@ -63,12 +67,12 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function AddCompetitorFlow({ onDone }: { onDone: () => void }) {
+function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startPageId?: string }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [step, setStep] = useState<Step>({ name: 'input' });
+  const [step, setStep] = useState<Step>(startPageId ? { name: 'matching' } : { name: 'input' });
   const [store, setStore] = useState('');
-  const [page, setPage] = useState('');
+  const [page, setPage] = useState(startPageId ?? '');
   const [country, setCountry] = useState(ALL_COUNTRIES);
   const [loadStopped, setLoadStopped] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -94,16 +98,7 @@ function AddCompetitorFlow({ onDone }: { onDone: () => void }) {
     return { name: 'failed', message: problemMessage(error) };
   }
 
-  async function runLookup(event: FormEvent) {
-    event.preventDefault();
-    const input: PreviewInput = { country, loadStoppedCreatives: loadStopped };
-    if (store.trim() !== '') input.store = store.trim();
-    if (page.trim() !== '') input.page = page.trim();
-    if (input.store === undefined && input.page === undefined) {
-      setStep({ name: 'unreadable', message: 'Give a store address, a page, or both.' });
-      return;
-    }
-
+  async function runLookup(input: PreviewInput) {
     const mine = ++lookup.current;
     setSaveProblem(null);
     setStep({ name: 'matching' });
@@ -118,6 +113,27 @@ function AddCompetitorFlow({ onDone }: { onDone: () => void }) {
       if (mine === lookup.current) setStep(stepForProblem(error));
     }
   }
+
+  function submitInput(event: FormEvent) {
+    event.preventDefault();
+    const input: PreviewInput = { country, loadStoppedCreatives: loadStopped };
+    if (store.trim() !== '') input.store = store.trim();
+    if (page.trim() !== '') input.page = page.trim();
+    if (input.store === undefined && input.page === undefined) {
+      setStep({ name: 'unreadable', message: 'Give a store address, a page, or both.' });
+      return;
+    }
+    void runLookup(input);
+  }
+
+  // A flow that starts from a page looks that page up once, as it opens. The
+  // mark keeps a second run of the effect from asking, and paying, again.
+  const startedWithPage = useRef(false);
+  useEffect(() => {
+    if (!startPageId || startedWithPage.current) return;
+    startedWithPage.current = true;
+    void runLookup({ page: startPageId, country, loadStoppedCreatives: loadStopped });
+  });
 
   /** Asks for a new estimate after the country or the stopped ads changed, and keeps the choices made so far. */
   async function estimateAgain(current: Extract<Step, { name: 'preview' }>, next: { country: string; loadStopped: boolean }) {
@@ -187,7 +203,7 @@ function AddCompetitorFlow({ onDone }: { onDone: () => void }) {
   if (step.name === 'input' || step.name === 'unreadable') {
     const problem = step.name === 'unreadable' ? step.message : null;
     return (
-      <form data-step={step.name} onSubmit={runLookup} className="grid gap-4" noValidate>
+      <form data-step={step.name} onSubmit={submitInput} className="grid gap-4" noValidate>
         <DialogHeader>
           <DialogTitle>Add a competitor</DialogTitle>
           <DialogDescription>
@@ -558,6 +574,31 @@ function AddCompetitorFlow({ onDone }: { onDone: () => void }) {
 }
 
 /**
+ * The add flow in its dialog. With `startPageId` it opens on the lookup of
+ * that page, and the user goes on from what the lookup found. Every time it
+ * opens, the flow starts anew.
+ */
+export function AddCompetitorDialog({
+  open,
+  onOpenChange,
+  startPageId,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  startPageId?: string;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {open ? (
+        <DialogContent className="sm:max-w-lg" data-slot="add-competitor">
+          <AddCompetitorFlow key={startPageId} onDone={() => onOpenChange(false)} startPageId={startPageId} />
+        </DialogContent>
+      ) : null}
+    </Dialog>
+  );
+}
+
+/**
  * The button that opens the add flow. While the state of the app blocks
  * adding, the button stays in its place, is disabled, and gives the reason.
  */
@@ -570,13 +611,7 @@ export function AddCompetitorButton({ variant = 'default' }: { variant?: 'defaul
         <Plus aria-hidden />
         Add competitor
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        {open ? (
-          <DialogContent className="sm:max-w-lg" data-slot="add-competitor">
-            <AddCompetitorFlow onDone={() => setOpen(false)} />
-          </DialogContent>
-        ) : null}
-      </Dialog>
+      <AddCompetitorDialog open={open} onOpenChange={setOpen} />
     </>
   );
 }

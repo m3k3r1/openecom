@@ -7,8 +7,11 @@ import { Link } from '@tanstack/react-router';
 import { type ComponentType, type FormEvent, type ReactNode, useId, useMemo, useState } from 'react';
 import { dataSourceName, dataSourceUrl } from '../../shared/name';
 import type { AppStateResponse, CreditState, KeySavedResponse, SettingsResponse } from '../../shared/types';
+import { AgentTokensSection } from '../components/agent-tokens';
+import { DigestSettingsSection } from '../components/digest-settings';
 import { EmptyState, ErrorState } from '../components/empty-state';
 import { PageFrame, PageHeader, SectionHeader } from '../components/page-header';
+import { SettingRow } from '../components/setting-row';
 import { ThemeChoice } from '../components/theme-choice';
 import { Badge, type BadgeVariant } from '../components/ui/badge';
 import { Button, buttonVariants } from '../components/ui/button';
@@ -32,18 +35,6 @@ import {
 export interface SettingsSectionProps {
   settings: SettingsResponse;
   appState: AppStateResponse;
-}
-
-function Row({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-      <div className="min-w-0 flex-1 basis-56">
-        <div className="text-sm">{label}</div>
-        {hint ? <p className="mt-1 text-sm text-muted-foreground">{hint}</p> : null}
-      </div>
-      {children ? <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div> : null}
-    </div>
-  );
 }
 
 function timeZones(current: string): string[] {
@@ -90,7 +81,7 @@ function WorkspaceSection({ settings }: SettingsSectionProps) {
     <section className="space-y-3" data-slot="settings-workspace">
       <SectionHeader title="Workspace" />
       <form onSubmit={submit} className="space-y-4" noValidate>
-        <Row label={<Label htmlFor={nameId}>Name</Label>} hint="Shown in the sidebar and in digests.">
+        <SettingRow label={<Label htmlFor={nameId}>Name</Label>} hint="Shown in the sidebar and in digests.">
           <Input
             id={nameId}
             value={name}
@@ -101,8 +92,8 @@ function WorkspaceSection({ settings }: SettingsSectionProps) {
             maxLength={200}
             className="w-64 max-w-full"
           />
-        </Row>
-        <Row label={<Label htmlFor={zoneId}>Time zone</Label>} hint="Digests go out in the morning of this time zone.">
+        </SettingRow>
+        <SettingRow label={<Label htmlFor={zoneId}>Time zone</Label>} hint="A digest goes out at its send hour in this time zone.">
           <Select
             value={timeZone}
             onValueChange={(value) => {
@@ -121,7 +112,7 @@ function WorkspaceSection({ settings }: SettingsSectionProps) {
               ))}
             </SelectContent>
           </Select>
-        </Row>
+        </SettingRow>
         {problem ? <FieldError>{problem}</FieldError> : null}
         <div className="flex items-center justify-end gap-3">
           {saved && !changed ? (
@@ -162,7 +153,7 @@ function KeySection({ settings, appState }: SettingsSectionProps) {
     return (
       <section className="space-y-3" data-slot="settings-key">
         <SectionHeader title="Data source" />
-        <Row
+        <SettingRow
           label={`${dataSourceName} API key`}
           hint={`The hosted version reads from ${dataSourceName} with the server's own key, so there is no key to enter here.`}
         />
@@ -209,7 +200,7 @@ function KeySection({ settings, appState }: SettingsSectionProps) {
       />
       <div className="space-y-4">
         {stored ? (
-          <Row
+          <SettingRow
             label={`${dataSourceName} API key`}
             hint={
               balance === null ? 'The balance could not be read right now.' : `Balance: ${formatCredits(balance)}.`
@@ -222,11 +213,11 @@ function KeySection({ settings, appState }: SettingsSectionProps) {
             <Button variant="outline" size="sm" pending={pending === 'remove'} onClick={() => void remove()}>
               Remove key
             </Button>
-          </Row>
+          </SettingRow>
         ) : null}
 
         <form onSubmit={submit} noValidate>
-          <Row
+          <SettingRow
             label={<Label htmlFor={keyId}>{stored ? 'Replace the key' : `${dataSourceName} API key`}</Label>}
             hint={
               <>
@@ -252,7 +243,7 @@ function KeySection({ settings, appState }: SettingsSectionProps) {
             <Button type="submit" pending={pending === 'save'} disabled={key.trim() === ''}>
               Save key
             </Button>
-          </Row>
+          </SettingRow>
         </form>
         {problem ? <FieldError id={problemId}>{problem}</FieldError> : null}
       </div>
@@ -264,7 +255,7 @@ function MailSection({ settings }: SettingsSectionProps) {
   return (
     <section className="space-y-3" data-slot="settings-mail">
       <SectionHeader title="Mail" />
-      <Row
+      <SettingRow
         label="Mail server"
         hint={
           settings.mailConfigured
@@ -273,7 +264,7 @@ function MailSection({ settings }: SettingsSectionProps) {
         }
       >
         {settings.mailConfigured ? <Badge variant="success">Set up</Badge> : <Badge variant="outline">Not set up</Badge>}
-      </Row>
+      </SettingRow>
     </section>
   );
 }
@@ -282,9 +273,9 @@ function AppearanceSection() {
   return (
     <section className="space-y-3" data-slot="settings-appearance">
       <SectionHeader title="Appearance" />
-      <Row label="Theme" hint="System follows the setting of your device.">
+      <SettingRow label="Theme" hint="System follows the setting of your device.">
         <ThemeChoice />
-      </Row>
+      </SettingRow>
     </section>
   );
 }
@@ -298,6 +289,8 @@ const SECTIONS: { id: string; Section: ComponentType<SettingsSectionProps> }[] =
   { id: 'workspace', Section: WorkspaceSection },
   { id: 'key', Section: KeySection },
   { id: 'mail', Section: MailSection },
+  { id: 'digest', Section: DigestSettingsSection },
+  { id: 'agent-tokens', Section: AgentTokensSection },
 ];
 
 function LoadingSections() {

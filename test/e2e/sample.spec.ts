@@ -1,9 +1,9 @@
 // What a visitor and a new account see before the workspace has data of its
 // own: the sample competitors, marked as sample, with the one thing to do next.
 
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { FAKE_API_KEY } from '../fake-vexqo';
-import { ADMIN, control, createAdmin, expect, signOut, test } from './fixtures';
+import { ADMIN, control, createAdmin, expect, expectImagesDrawn, signOut, test } from './fixtures';
 import { BASE_URL } from './shared';
 
 const SAMPLE_NAMES = ['Brassfinch Coffee Tools', 'Pellwick Skin', 'Tarnfell Outdoor'];
@@ -14,20 +14,6 @@ async function expectSampleWatchlist(page: Page): Promise<void> {
   await expect(cards.getByRole('heading')).toHaveText(SAMPLE_NAMES);
   // Each one is marked as sample data.
   await expect(cards.locator('[data-mark="sample"]')).toHaveText(['Sample', 'Sample', 'Sample']);
-}
-
-/** Waits until every image under `scope` is drawn, and returns how many there are. */
-async function expectImagesDrawn(scope: Locator): Promise<number> {
-  const images = scope.locator('img');
-  const count = await images.count();
-  for (let index = 0; index < count; index++) {
-    const image = images.nth(index);
-    await image.scrollIntoViewIfNeeded();
-    await expect
-      .poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0))
-      .toBe(true);
-  }
-  return count;
 }
 
 test('a fresh install shows the sample competitors marked as sample, with the action to create the admin account', async ({

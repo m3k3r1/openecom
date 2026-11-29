@@ -1,7 +1,7 @@
 // The test function of the browser tests, and the short ways a test sets an
 // install up: make the account, save the key, add a competitor, sign out.
 
-import { type APIRequestContext, test as base, expect, type Page } from '@playwright/test';
+import { type APIRequestContext, test as base, expect, type Locator, type Page } from '@playwright/test';
 import { FAKE_API_KEY } from '../fake-vexqo';
 import { BASE_URL, CLIENT_HEADER, STORE_DOMAIN, STORE_PAGE_ID, STORE_PAGE_NAME } from './shared';
 
@@ -74,4 +74,18 @@ export async function trackCompetitor(
   const { competitor: added } = (await response.json()) as { competitor: { id: string } };
   await control(page.request, 'tick');
   return added.id;
+}
+
+/** Waits until every image under `scope` is drawn, and returns how many there are. */
+export async function expectImagesDrawn(scope: Locator): Promise<number> {
+  const images = scope.locator('img');
+  const count = await images.count();
+  for (let index = 0; index < count; index++) {
+    const image = images.nth(index);
+    await image.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => image.evaluate((element: HTMLImageElement) => element.complete && element.naturalWidth > 0))
+      .toBe(true);
+  }
+  return count;
 }

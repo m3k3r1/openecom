@@ -100,3 +100,23 @@ export function problemMessage(error: unknown): string {
 export function hasCode(error: unknown, code: ProblemCode): error is ApiProblem {
   return error instanceof ApiProblem && error.code === code;
 }
+
+/**
+ * The sentence for a refused request, with the field it is about named the
+ * way the form names it. The server starts the sentence for a wrong field
+ * with the field's name in the request, as in "sendHour must be between 0 and
+ * 23.", and a form knows that field by a label. `labels` gives the words that
+ * stand in for each name. `field` is the name, so the form can mark its
+ * control, or null when the sentence names none of them.
+ */
+export function problemInWords(
+  error: unknown,
+  labels: Record<string, string>,
+): { field: string | null; message: string } {
+  const message = problemMessage(error);
+  if (!hasCode(error, 'INVALID_REQUEST')) return { field: null, message };
+  const name = message.split(' ', 1)[0] ?? '';
+  const label = Object.hasOwn(labels, name) ? labels[name] : undefined;
+  if (label === undefined) return { field: null, message };
+  return { field: name, message: `${label}${message.slice(name.length)}` };
+}

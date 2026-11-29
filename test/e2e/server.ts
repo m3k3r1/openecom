@@ -5,8 +5,9 @@
 // answer one small PNG, and the data folder is a temporary one.
 //
 // The routes under /e2e/ are for the tests alone. They start a fresh install,
-// run the scheduler once on demand, change the fake account, and show the
-// mails the install would have sent.
+// run the scheduler once on demand, change the fake account, set what a
+// keyword search finds, make the data source fail, and show the mails the
+// install would have sent.
 //
 // Run it from the repository's root, after `vite build`:
 //
@@ -30,7 +31,16 @@ import {
 } from '../../src/server/scheduler/scheduler';
 import type { MediaAccess } from '../../src/server/tracker/media';
 import type { QueueTime } from '../../src/server/vexqo/queue';
-import { createFakeVexqo, type FakeVexqo, FIXTURE_PAGE_ID, rawCreative, rawProduct } from '../fake-vexqo';
+import {
+  createFakeVexqo,
+  type FailOptions,
+  type FakeFailure,
+  type FakeVexqo,
+  FIXTURE_PAGE_ID,
+  type RawCreativeSpec,
+  rawCreative,
+  rawProduct,
+} from '../fake-vexqo';
 import { createTestDeps } from '../helpers';
 import { CLIENT_HEADER, E2E_PORT, NO_LIVE_PAGE_ID, NO_STORE_PAGE_ID, START_BALANCE } from './shared';
 
@@ -222,6 +232,24 @@ server.post('/e2e/balance', async (c) => {
   const body = (await c.req.json()) as { balance: number };
   install.fake.balance = body.balance;
   return c.json({ ok: true, balance: install.fake.balance });
+});
+
+// Sets what a keyword search for `query` finds, from short descriptions of
+// the creatives. `repeat` makes every load after the first start that many
+// creatives early, the way a live list repeats some between two requests.
+server.post('/e2e/search', async (c) => {
+  const body = (await c.req.json()) as { query: string; creatives: RawCreativeSpec[]; repeat?: number };
+  install.fake.setSearch(body.query, body.creatives.map(rawCreative));
+  if (body.repeat) install.fake.repeatAcrossPages(body.repeat);
+  return c.json({ ok: true });
+});
+
+// Makes the next request to the data source fail, or the next `times` of
+// them. `cursor_expired` fails the next request that carries a cursor.
+server.post('/e2e/fail', async (c) => {
+  const body = (await c.req.json()) as { failure: FakeFailure } & FailOptions;
+  install.fake.failNext(body.failure, { times: body.times, retryAfter: body.retryAfter, on: body.on });
+  return c.json({ ok: true });
 });
 
 // The mails the install sent. Nothing is sent for real: a mail goes into this list and nowhere else.
