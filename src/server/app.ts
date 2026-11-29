@@ -5,6 +5,8 @@ import type { Database } from './db/client';
 import type { Env } from './env';
 import type { SendMail } from './mail';
 import { competitorRoutes } from './routes/competitors';
+import { mediaRoutes } from './routes/media';
+import type { MediaAccess } from './tracker/media';
 import type { VexqoProvider } from './vexqo/provider';
 
 /**
@@ -24,6 +26,11 @@ export interface AppDeps {
    * for the server, so every client of a key shares that key's queue.
    */
   vexqo: VexqoProvider;
+  /**
+   * How the server fetches the images and videos of creatives and reads the
+   * free disk space. A running server passes `systemMediaAccess()`.
+   */
+  media: MediaAccess;
 }
 
 /**
@@ -44,6 +51,7 @@ export function createApp(deps: AppDeps) {
   app.use('/api/*', resolveSession(deps));
 
   app.route('/api/competitors', competitorRoutes(deps));
+  app.route('/api/media', mediaRoutes(deps));
 
   return app;
 }

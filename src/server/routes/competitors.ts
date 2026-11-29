@@ -1,5 +1,6 @@
-// The routes of the watchlist, under /api/competitors. Each one needs a
-// session and works on the workspace of that session only.
+// The routes of the watchlist, under /api/competitors, with the timeline and
+// the creatives of each competitor. Each one needs a session and works on the
+// workspace of that session only.
 
 import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -13,6 +14,8 @@ import type {
   CompetitorListResponse,
   CompetitorPreviewResponse,
   CompetitorResponse,
+  CreativeListResponse,
+  TimelineResponse,
 } from '../../shared/types';
 import type { AppDeps } from '../app';
 import { type AppEnv, currentWorkspaceId, requireSession } from '../auth/workspace';
@@ -25,6 +28,8 @@ import {
   removeCompetitor,
   updateCompetitor,
 } from '../tracker/competitors';
+import { listCreatives } from '../tracker/creatives';
+import { listTimeline, parseTimelineCursor } from '../tracker/timeline';
 import { KeyRefusedError, OutOfCreditsError } from '../vexqo/errors';
 
 const STATUS: Record<ApiErrorCode, ContentfulStatusCode> = {
@@ -144,7 +149,7 @@ function noSuchCompetitor(): RequestProblem {
   return new RequestProblem({ code: 'NOT_FOUND', message: 'No such competitor.' });
 }
 
-export function competitorRoutes({ db, vexqo }: Pick<AppDeps, 'db' | 'vexqo'>) {
+export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' | 'vexqo'>) {
   const routes = new Hono<AppEnv>();
 
   routes.use('*', requireSession);
@@ -183,6 +188,29 @@ export function competitorRoutes({ db, vexqo }: Pick<AppDeps, 'db' | 'vexqo'>) {
     return c.json({ competitor } satisfies CompetitorResponse);
   });
 
+  // The timeline, the newest entries first. `cursor` is the `nextCursor` of the page before.
+  routes.get('/:id/timeline', (c) => {
+    const given = c.req.query('cursor');
+    const cursor = given === undefined ? null : parseTimelineCursor(given);
+    if (given !== undefined && cursor === null) {
+      throw new RequestProblem({ code: 'INVALID_REQUEST', message: 'cursor is not one that a timeline page gave.' });
+    }
+    const page = listTimeline(db, currentWorkspaceId(c), c.req.param('id'), cursor);
+    if (!page) throw noSuchCompetitor();
+    return c.json(page satisfies TimelineResponse);
+  });
+
+  // The creatives: all of them, or with `state` only those that are `live` or `stopped`.
+  routes.get('/:id/creatives', (c) => {
+    const state = c.req.query('state');
+    if (state !== undefined && state !== 'live' && state !== 'stopped') {
+      throw new RequestProblem({ code: 'INVALID_REQUEST', message: 'state must be live or stopped.' });
+    }
+    const creatives = listCreatives(db, currentWorkspaceId(c), c.req.param('id'), state);
+    if (!creatives) throw noSuchCompetitor();
+    return c.json({ creatives } satisfies CreativeListResponse);
+  });
+
   routes.patch('/:id', async (c) => {
     const workspaceId = currentWorkspaceId(c);
     const changes = await readBody(c, changeBody);
@@ -192,7 +220,7 @@ export function competitorRoutes({ db, vexqo }: Pick<AppDeps, 'db' | 'vexqo'>) {
   });
 
   routes.delete('/:id', (c) => {
-    if (!removeCompetitor(db, currentWorkspaceId(c), c.req.param('id'))) throw noSuchCompetitor();
+    if (!removeCompetitor(db, currentWorkspaceId(c), c.req.param('id'), env.DATA_DIR)) throw noSuchCompetitor();
     return c.body(null, 204);
   });
 

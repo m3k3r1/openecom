@@ -22,8 +22,13 @@
 //     return new Request(`http://localhost/api/things/${id}`);
 //   },
 
+import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AppDeps } from '../src/server/app';
-import { competitor } from '../src/server/db/schema';
+import { mediaFolder } from '../src/server/db/client';
+import { competitor, creative, creativeMedia, mediaFile } from '../src/server/db/schema';
+import { jpegBytes } from './fake-media';
 import type { SignedInUser } from './helpers';
 
 export interface SweepContext {
@@ -36,14 +41,55 @@ export interface SweepContext {
 
 export type SweepCase = (context: SweepContext) => Request | Promise<Request>;
 
-/** The address of a competitor that belongs to the second workspace. */
-function theirCompetitor({ deps, second }: SweepContext): string {
-  const id = deps.db
+/** The id of a competitor that belongs to the second workspace. */
+function theirCompetitorId({ deps, second }: SweepContext): string {
+  return deps.db
     .insert(competitor)
     .values({ workspaceId: second.workspaceId, name: 'Theirs', state: 'needs_page', createdAt: Date.now() })
     .returning()
     .get().id;
-  return `http://localhost/api/competitors/${id}`;
+}
+
+/** The address of a competitor that belongs to the second workspace. */
+function theirCompetitor(context: SweepContext): string {
+  return `http://localhost/api/competitors/${theirCompetitorId(context)}`;
+}
+
+/** The address of a stored file that only a creative of the second workspace shows. */
+function theirStoredFile(context: SweepContext): string {
+  const { deps, second } = context;
+  const content = jpegBytes(`a file of ${second.workspaceId}`);
+  const hash = createHash('sha256').update(content).digest('hex');
+  writeFileSync(join(mediaFolder(deps.env.DATA_DIR), hash), content);
+  deps.db
+    .insert(mediaFile)
+    .values({ hash, contentType: 'image/jpeg', sizeBytes: content.byteLength, kind: 'image' })
+    .run();
+  const creativeId = deps.db
+    .insert(creative)
+    .values({
+      competitorId: theirCompetitorId(context),
+      workspaceId: second.workspaceId,
+      libraryId: '880000000001',
+      state: 'live',
+      firstSeenAt: Date.now(),
+      lastSeenAt: Date.now(),
+    })
+    .returning()
+    .get().id;
+  deps.db
+    .insert(creativeMedia)
+    .values({
+      creativeId,
+      position: 0,
+      role: 'image',
+      sourceKey: 'https://cdn.example/theirs.jpg',
+      sourceUrl: 'https://cdn.example/theirs.jpg',
+      mediaHash: hash,
+      state: 'stored',
+    })
+    .run();
+  return `http://localhost/api/media/${hash}`;
 }
 
 export const sweepCases: Record<string, SweepCase> = {
@@ -55,4 +101,7 @@ export const sweepCases: Record<string, SweepCase> = {
       body: JSON.stringify({ name: 'Renamed' }),
     }),
   'DELETE /api/competitors/:id': (context) => new Request(theirCompetitor(context), { method: 'DELETE' }),
+  'GET /api/competitors/:id/timeline': (context) => new Request(`${theirCompetitor(context)}/timeline`),
+  'GET /api/competitors/:id/creatives': (context) => new Request(`${theirCompetitor(context)}/creatives`),
+  'GET /api/media/:hash': (context) => new Request(theirStoredFile(context)),
 };

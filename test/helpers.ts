@@ -13,6 +13,8 @@ import { workspace, workspaceMember } from '../src/server/db/schema';
 import { parseEnv } from '../src/server/env';
 import { createMailer, type MailMessage } from '../src/server/mail';
 import { createVexqoProvider } from '../src/server/vexqo/provider';
+import type { QueueTime } from '../src/server/vexqo/queue';
+import { createFakeMediaHost, type FakeMediaHost } from './fake-media';
 
 // Long enough to pass the settings check, and not a real secret.
 const TEST_APP_SECRET = 'f3a9c1d27b6e4805a1c93d5e7f20b4c68d1e';
@@ -25,6 +27,11 @@ export interface TestDeps {
    * settings have the mail group. No test sends real mail.
    */
   mailbox: (MailMessage & { from: string })[];
+  /**
+   * What the server reaches in place of the hosts of images and videos. It
+   * also says how much disk space is free. No test fetches a real file.
+   */
+  mediaHost: FakeMediaHost;
   /** Closes the database and deletes its folder. Call it when the test ends. */
   cleanup(): void;
 }
@@ -35,6 +42,31 @@ export interface TestDepsOptions {
    * `fetch` of a `createFakeVexqo()`. Without it, a request to Vexqo throws.
    */
   vexqoFetch?: typeof fetch;
+  /**
+   * The clock of the requests to Vexqo. Pass a `createTestClock()`, or a test
+   * that sends more requests than a minute allows waits out that minute.
+   */
+  time?: QueueTime;
+}
+
+/** A clock a test moves by hand. Waiting on it takes no time: the wait moves the clock on and ends at once. */
+export interface TestClock extends QueueTime {
+  /** Moves the clock on by `ms`. */
+  advance(ms: number): void;
+}
+
+/** A clock that starts at `start`, in milliseconds since 1970, and stands still until it is moved. */
+export function createTestClock(start = Date.UTC(2026, 10, 10, 9)): TestClock {
+  let current = start;
+  return {
+    now: () => current,
+    sleep: async (ms) => {
+      current += ms;
+    },
+    advance(ms) {
+      current += ms;
+    },
+  };
 }
 
 // A test that reaches Vexqo without a fake would call the real API.
@@ -49,7 +81,8 @@ const noVexqo: typeof fetch = async () => {
  * are parsed from, for example `{ APP_MODE: 'hosted', APP_URL: 'https://app.example' }`.
  * The data folder is always the temporary one. With the five mail settings,
  * the server gets a mailer that puts each message in `mailbox` and connects
- * to nothing.
+ * to nothing. The images and videos of creatives come from `mediaHost`, which
+ * answers every address with a small file of its own.
  */
 export function createTestDeps(settings: Record<string, string> = {}, options: TestDepsOptions = {}): TestDeps {
   const dataDir = mkdtempSync(join(tmpdir(), 'tracker-test-'));
@@ -65,11 +98,18 @@ export function createTestDeps(settings: Record<string, string> = {}, options: T
       },
     });
   const auth = createAuth({ env, db: database.db, sendMail });
-  const vexqo = createVexqoProvider({ env, db: database.db, fetch: options.vexqoFetch ?? noVexqo });
+  const vexqo = createVexqoProvider({
+    env,
+    db: database.db,
+    fetch: options.vexqoFetch ?? noVexqo,
+    time: options.time,
+  });
+  const mediaHost = createFakeMediaHost();
 
   return {
-    deps: { env, db: database.db, auth, sendMail, vexqo },
+    deps: { env, db: database.db, auth, sendMail, vexqo, media: mediaHost.access },
     mailbox,
+    mediaHost,
     cleanup() {
       database.close();
       rmSync(dataDir, { recursive: true, force: true });

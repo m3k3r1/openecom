@@ -101,6 +101,94 @@ export interface CompetitorPreviewResponse {
 }
 
 /**
+ * What an address a creative leads to is: a product page of the competitor's
+ * store, another page of that store, or a page on another domain.
+ */
+export type LinkKind = 'product' | 'not_product' | 'other_store';
+
+/** One destination of a creative. Only http and https addresses are kept, so it is safe to show as a link. */
+export interface CreativeLink {
+  /** The address without its tracking parameters. */
+  url: string;
+  kind: LinkKind;
+}
+
+/**
+ * Whether the app holds a copy of a file. `missing` is a file that could not
+ * be fetched yet, and the next refresh tries it again. `not_stored` is one the
+ * app left out for good: it is above the size limit, or the disk was too full.
+ */
+export type MediaState = 'stored' | 'missing' | 'not_stored';
+
+/** One image or video of a creative. */
+export interface CreativeMediaItem {
+  kind: 'image' | 'video';
+  state: MediaState;
+  /** Where this app serves the stored file, as `/api/media/<hash>`. Null unless the state is `stored`. */
+  url: string | null;
+  /** The type of the stored file, such as `image/jpeg`. Null unless the state is `stored`. */
+  contentType: string | null;
+  /** For a video: where this app serves its still image. Null for an image, and for a video with no stored still. */
+  posterUrl: string | null;
+}
+
+/** One creative of a competitor, with the copies of its files. */
+export interface CreativeSummary {
+  id: string;
+  /** The id Meta's library gives the creative. */
+  libraryId: string;
+  state: 'live' | 'stopped';
+  /** The start time the library reports, in milliseconds since 1970. */
+  startedAt: number | null;
+  /** Null for a creative that runs, and for a stopped one the library gave no end for. */
+  stoppedAt: number | null;
+  /** `observed` when a refresh saw the stop, `library` when the library gave the date. */
+  stoppedSource: 'observed' | 'library' | null;
+  firstSeenAt: number;
+  lastSeenAt: number;
+  /** The texts are the words of the party behind the creative. Show them as plain text. */
+  text: string | null;
+  title: string | null;
+  description: string | null;
+  callToAction: string | null;
+  platforms: string[];
+  /** True for a creative that the first load of its competitor recorded. */
+  isBaseline: boolean;
+  media: CreativeMediaItem[];
+  links: CreativeLink[];
+}
+
+export type TimelineEventType = 'creative_started' | 'creative_stopped' | 'price_changed' | 'availability_changed';
+
+/** One entry of a competitor's timeline. */
+export interface TimelineEntry {
+  id: string;
+  type: TimelineEventType;
+  /** When the change happened, by the library's own date where it has one. */
+  happenedAt: number;
+  /** When a refresh found the change. */
+  observedAt: number;
+  /** True for an entry of the first load: what was there before the app started to watch. */
+  isBaseline: boolean;
+  /** True for a start of a creative that had stopped before. */
+  isRestart: boolean;
+  /** The creative the entry is about. Null for an entry about a product. */
+  creative: CreativeSummary | null;
+}
+
+/** The answer of `GET /api/competitors/:id/timeline`: one page, the newest entries first. */
+export interface TimelineResponse {
+  events: TimelineEntry[];
+  /** Pass as `cursor` to read the next page. Null on the last page. */
+  nextCursor: string | null;
+}
+
+/** The answer of `GET /api/competitors/:id/creatives`. */
+export interface CreativeListResponse {
+  creatives: CreativeSummary[];
+}
+
+/**
  * Why a request was turned down. The code is stable, so the web app decides
  * by it and never by the message.
  *

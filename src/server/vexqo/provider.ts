@@ -9,7 +9,7 @@ import { workspace } from '../db/schema';
 import type { Env } from '../env';
 import { recordUsage } from '../usage/ledger';
 import { createVexqoClient, type VexqoClient } from './client';
-import { createQueueRegistry } from './queue';
+import { createQueueRegistry, type QueueTime } from './queue';
 import type { RequestContext, SpendGuard, SpendHold } from './types';
 
 /**
@@ -37,6 +37,11 @@ export interface VexqoProviderOptions {
   db: Database;
   /** A replacement for `fetch`. Tests pass the fake API here. */
   fetch?: typeof fetch;
+  /**
+   * The clock and the wait of every queue and client. Tests pass their own,
+   * so a run that fills the minute of a queue does not wait a real minute.
+   */
+  time?: QueueTime;
   /**
    * What stands between a client and each of its requests, in this order. A
    * part of the server that limits spending adds its factory here.
@@ -70,7 +75,7 @@ function composeGuards(guards: SpendGuard[]): SpendGuard | undefined {
 /** Create one for the whole server and put it in `AppDeps`. */
 export function createVexqoProvider(options: VexqoProviderOptions): VexqoProvider {
   const { env, db } = options;
-  const queues = createQueueRegistry();
+  const queues = createQueueRegistry(options.time);
 
   /** A self-hosted workspace uses the key it stored. On the hosted version every workspace uses the server's. */
   function keyFor(workspaceId: string): string | null {
@@ -96,6 +101,7 @@ export function createVexqoProvider(options: VexqoProviderOptions): VexqoProvide
           apiKey,
           queue: queues.forKey(apiKey),
           fetch: options.fetch,
+          time: options.time,
           guard: composeGuards(guards),
           recordUsage: (entry) => recordUsage(db, entry),
         }),

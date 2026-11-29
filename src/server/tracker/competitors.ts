@@ -28,6 +28,7 @@ import {
   pageWithProfile,
   parsePageReference,
 } from './matching';
+import { deleteMediaFiles, forgetUnusedMedia, mediaHashesOf } from './media';
 
 /** How often a new competitor is refreshed. The preview estimates a month at this interval. */
 export const DEFAULT_REFRESH_INTERVAL_HOURS = 24;
@@ -376,6 +377,10 @@ export interface CompetitorChanges {
  * competitor that needed one, make it active and due at `now`. A new refresh
  * interval counts from the next run on.
  *
+ * A new country makes the next run a first load again, due at `now` for an
+ * active competitor: that run records what the new country shows as the
+ * baseline, and what it no longer shows as stopped, with no event for a digest.
+ *
  * A page can be added and not swapped: the history of a competitor is the
  * history of its page, and a refresh would read every creative of the old
  * page as stopped. Throws `PAGE_ALREADY_SET` for that, and `ALREADY_TRACKED`
@@ -394,8 +399,15 @@ export function updateCompetitor(
 
     const set: Partial<typeof competitor.$inferInsert> = {};
     if (changes.name !== undefined) set.name = changes.name;
-    if (changes.country !== undefined) set.country = changes.country;
     if (changes.refreshIntervalHours !== undefined) set.refreshIntervalHours = changes.refreshIntervalHours;
+
+    const countryChanged = changes.country !== undefined && changes.country !== row.country;
+    if (countryChanged) {
+      set.country = changes.country;
+      // The stored creatives were read for the old country. Read as a refresh,
+      // the new list would show most of them as gone and the rest as new.
+      set.firstLoadDone = false;
+    }
 
     let pageId = row.pageId;
     if (changes.pageId !== undefined && changes.pageId !== row.pageId) {
@@ -432,6 +444,7 @@ export function updateCompetitor(
       state = 'active';
       set.nextRunAt = now;
     }
+    if (countryChanged && state === 'active') set.nextRunAt = now;
     set.state = state;
 
     const updated = tx
@@ -446,14 +459,22 @@ export function updateCompetitor(
 
 /**
  * Removes a competitor with its history: its creatives, products, timeline
- * and runs go with it. Its usage rows stay, since the credits were spent.
- * Returns false when the workspace has no competitor with this id.
+ * and runs go with it, and so do the stored files in `dataDir` that no
+ * creative of another competitor shows. Its usage rows stay, since the
+ * credits were spent. Returns false when the workspace has no competitor
+ * with this id.
  */
-export function removeCompetitor(db: Database, workspaceId: string, id: string): boolean {
-  const removed = db
-    .delete(competitor)
-    .where(and(eq(competitor.workspaceId, workspaceId), eq(competitor.id, id)))
-    .returning({ id: competitor.id })
-    .all();
-  return removed.length > 0;
+export function removeCompetitor(db: Database, workspaceId: string, id: string, dataDir: string): boolean {
+  const unused = writeTransaction(db, (tx) => {
+    if (!findRow(tx, workspaceId, id)) return null;
+    const shown = mediaHashesOf(tx, id);
+    tx.delete(competitor)
+      .where(and(eq(competitor.workspaceId, workspaceId), eq(competitor.id, id)))
+      .run();
+    return forgetUnusedMedia(tx, shown);
+  });
+  if (unused === null) return false;
+  // After the transaction, so a file is deleted only once its row is gone for good.
+  deleteMediaFiles(dataDir, unused);
+  return true;
 }

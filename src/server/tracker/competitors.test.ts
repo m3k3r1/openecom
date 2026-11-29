@@ -20,7 +20,7 @@ import type {
   CompetitorSummary,
 } from '../../shared/types';
 import { createApp } from '../app';
-import { creative, usageEntry } from '../db/schema';
+import { competitor as competitorTable, creative, usageEntry } from '../db/schema';
 
 const HOSTED = { APP_MODE: 'hosted', APP_URL: 'https://app.example' };
 
@@ -489,9 +489,53 @@ describe('changing a competitor', () => {
 
     const changed = await change(competitor.id, { name: 'North Peak UK', country: 'gb', refreshIntervalHours: 12 });
 
-    expect(changed).toEqual({ ...competitor, name: 'North Peak UK', country: 'GB', refreshIntervalHours: 12 });
+    expect(changed).toEqual({
+      ...competitor,
+      name: 'North Peak UK',
+      country: 'GB',
+      refreshIntervalHours: 12,
+      nextRunAt: expect.any(Number),
+    });
     const read = await send('GET', `/api/competitors/${competitor.id}`);
     expect(((await read.json()) as CompetitorResponse).competitor).toEqual(changed);
+  });
+
+  /** A competitor whose first load is done and whose next run is a day away. */
+  async function loadedCompetitor(): Promise<CompetitorDetail> {
+    const { competitor } = await add({ pageId: NORTH_PEAK, pageName: 'North Peak' });
+    test.deps.db
+      .update(competitorTable)
+      .set({ firstLoadDone: true, nextRunAt: Date.now() + 24 * 60 * 60 * 1000 })
+      .where(eq(competitorTable.id, competitor.id))
+      .run();
+    return competitor;
+  }
+
+  it('makes the next run a first load again, due now, when the country changes', async () => {
+    const competitor = await loadedCompetitor();
+
+    const changed = await change(competitor.id, { country: 'de' });
+
+    expect(changed).toMatchObject({ country: 'DE', firstLoadDone: false });
+    expect(isDue(changed)).toBe(true);
+  });
+
+  it('keeps the first load done and the next run where it was when the country stays the same', async () => {
+    const competitor = await loadedCompetitor();
+
+    const changed = await change(competitor.id, { country: 'all', name: 'North Peak everywhere' });
+
+    expect(changed).toMatchObject({ country: 'ALL', firstLoadDone: true });
+    expect(isDue(changed)).toBe(false);
+  });
+
+  it('gives a paused competitor no next run when its country changes', async () => {
+    const competitor = await loadedCompetitor();
+    await change(competitor.id, { paused: true });
+
+    const changed = await change(competitor.id, { country: 'de' });
+
+    expect(changed).toMatchObject({ state: 'paused', nextRunAt: null, firstLoadDone: false });
   });
 
   it('makes a paused competitor not due, and a resumed one due again', async () => {
