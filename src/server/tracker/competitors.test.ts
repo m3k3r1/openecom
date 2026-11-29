@@ -478,8 +478,16 @@ describe('the watchlist', () => {
     expect((await watchlist(other)).map((competitor) => competitor.id)).toEqual([theirs.competitor.id]);
   });
 
-  it('answers 401 to a request with no session', async () => {
-    expect((await send('GET', '/api/competitors', undefined, null)).status).toBe(401);
+  it('shows a request with no session the sample competitors, and none of a workspace', async () => {
+    const mine = await add({ pageId: NORTH_PEAK, pageName: 'North Peak' });
+
+    const response = await send('GET', '/api/competitors', undefined, null);
+
+    expect(response.status).toBe(200);
+    const { competitors } = (await response.json()) as CompetitorListResponse;
+    expect(competitors.length).toBeGreaterThan(0);
+    expect(competitors.every((competitor) => competitor.isSample)).toBe(true);
+    expect(competitors.map((competitor) => competitor.id)).not.toContain(mine.competitor.id);
   });
 });
 

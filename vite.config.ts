@@ -25,6 +25,9 @@ export default defineConfig(({ isSsrBuild }) => ({
         rolldownOptions: { input: resolve(here, 'src/server/main.ts') },
         outDir: resolve(here, 'dist/server'),
         emptyOutDir: true,
+        // The public folder holds files of the web app. The web build copies
+        // them, and the server serves them from there.
+        copyPublicDir: false,
       }
     : {
         outDir: resolve(here, 'dist/web'),

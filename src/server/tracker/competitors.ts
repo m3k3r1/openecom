@@ -69,6 +69,8 @@ function toSummary(row: CompetitorRow): CompetitorSummary {
     lastSuccessAt: row.lastSuccessAt,
     firstLoadDone: row.firstLoadDone,
     createdAt: row.createdAt,
+    // A competitor in the database is always a workspace's own.
+    isSample: false,
   };
 }
 

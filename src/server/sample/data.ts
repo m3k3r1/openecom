@@ -1,0 +1,862 @@
+// The sample set is three invented stores with their creatives, their
+// products and about five weeks of timeline. The read routes answer from it
+// for a visitor with no session, and for a workspace that cannot have data of
+// its own yet, so a first visit shows a working tracker.
+//
+// Nothing here is stored. The set is built in memory for the time it is read
+// at, in the shapes the readers in ../tracker return, and only the read
+// routes know it. A digest or an agent never sees it.
+//
+// Every store, product, text and address below is invented. The stores are on
+// `.example` domains, and the images are drawn placeholders in
+// src/web/public/sample, one for each creative that shows one.
+
+import { eq } from 'drizzle-orm';
+import type {
+  CompetitorDetail,
+  CompetitorSummary,
+  CreativeLink,
+  CreativeMediaItem,
+  CreativeSummary,
+  ProductChange,
+  ProductState,
+  ProductSummary,
+  TimelineEntry,
+  TimelineResponse,
+  TrackedProduct,
+} from '../../shared/types';
+import type { AppDeps } from '../app';
+import { competitor } from '../db/schema';
+import { classifyDestination } from '../tracker/links';
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+// The sample refreshes ran once a day at 09:30 UTC, and the library dates a
+// start or an end at 08:00 UTC of its day. So a creative that started on the
+// day a refresh found a new price shares that day with it, in UTC and in
+// nearly every time zone.
+const REFRESH_TIME_MS = 9.5 * HOUR_MS;
+const LIBRARY_LEAD_MS = 1.5 * HOUR_MS;
+
+/** The times of one build. Every time in the set is a whole number of days before the last refresh. */
+interface Clock {
+  /** When the refresh ran that came this many days before the last one. */
+  refresh(daysAgo: number): number;
+  /** The date the library gives a start or an end on that day. */
+  library(daysAgo: number): number;
+}
+
+/** The last refresh is the latest 09:30 UTC that is not after `now`, so nothing in the set is in the future. */
+function clockAt(now: number): Clock {
+  const last = Math.floor((now - REFRESH_TIME_MS) / DAY_MS) * DAY_MS + REFRESH_TIME_MS;
+  return {
+    refresh: (daysAgo) => last - daysAgo * DAY_MS,
+    library: (daysAgo) => last - daysAgo * DAY_MS - LIBRARY_LEAD_MS,
+  };
+}
+
+/** What a later refresh found changed about a product, on the day it ran. */
+type ProductChangeSpec =
+  | { daysAgo: number; price: string; compareAtPrice?: string }
+  | { daysAgo: number; state: 'available' | 'out_of_stock' | 'removed' };
+
+/** A product of a store on Shopify, as the first check read it, with what later checks found. */
+interface ReadProductSpec {
+  handle: string;
+  name: string;
+  currency: string;
+  /** The lowest price among the variants. A product whose price changes below has one price. */
+  price: string;
+  highestPrice?: string;
+  compareAtPrice?: string;
+  /** Oldest first. */
+  changes?: ProductChangeSpec[];
+  /**
+   * How many days ago a check last read the product. Zero when left out. It
+   * is more for a product that no running creative leads to any more, and for
+   * one whose later checks read nothing.
+   */
+  lastReadDaysAgo?: number;
+  /** True when the last check got no answer it could read. The product keeps what the check before it read. */
+  unreadable?: true;
+}
+
+/** A product address that no check has read, because the store is not on Shopify or no check was made yet. */
+interface UnreadProductSpec {
+  handle: string;
+  state: 'not_shopify' | 'unknown';
+}
+
+type ProductSpec = ReadProductSpec | UnreadProductSpec;
+
+interface CreativeSpec {
+  /** Its number within the store. Its ids and its image file are named by it. */
+  number: number;
+  /** How many days ago it started, by the library's date. */
+  started: number;
+  /** For a creative that ended before the store was watched: how many days ago, by the library's date. */
+  ended?: number;
+  /** The refresh that found it stopped, in days ago. */
+  stopped?: number;
+  /** The refresh that found it running again after that stop, in days ago. */
+  restarted?: number;
+  text: string;
+  title: string;
+  description?: string;
+  /** `Shop now` when left out. */
+  callToAction?: string;
+  /** Facebook and Instagram when left out. */
+  platforms?: string[];
+  /**
+   * What stands in place of a stored image: a video that was too large to
+   * store, shown by its still, or an image that could not be fetched.
+   */
+  media?: 'video' | 'missing';
+  /** A product of the store, a path on the store's domain, or a whole address. */
+  links: (ProductSpec | string)[];
+}
+
+interface StoreSpec {
+  /** The store's name in its ids and its image files. */
+  slug: string;
+  name: string;
+  domain: string;
+  pageId: string;
+  country: string;
+  /** How many days ago the store was added. Its first load ran that day. */
+  watchedDays: number;
+  onShopify: boolean;
+  products: ProductSpec[];
+  creatives: CreativeSpec[];
+}
+
+// An id of the library has at most 20 digits. The page ids below have 21 and
+// the creative ids 23, so a link built from one leads to no real page.
+
+// An outdoor store. Its tent got cheaper on the day a creative for the sale
+// started, and its jacket's creative stopped while the jacket was sold out.
+const driftTent: ReadProductSpec = {
+  handle: 'drift-2p-tent',
+  name: 'Drift 2P Tent',
+  currency: 'USD',
+  price: '289.00',
+  changes: [{ daysAgo: 9, price: '239.00', compareAtPrice: '289.00' }],
+};
+const screePack: ReadProductSpec = {
+  handle: 'scree-45-pack',
+  name: 'Scree 45L Pack',
+  currency: 'USD',
+  price: '164.00',
+  changes: [{ daysAgo: 22, price: '174.00' }],
+};
+const cinderJacket: ReadProductSpec = {
+  handle: 'cinder-down-jacket',
+  name: 'Cinder Down Jacket',
+  currency: 'USD',
+  price: '219.00',
+  highestPrice: '239.00',
+  changes: [
+    { daysAgo: 17, state: 'out_of_stock' },
+    { daysAgo: 10, state: 'available' },
+  ],
+};
+const flintStove: ReadProductSpec = {
+  handle: 'flint-stove-kit',
+  name: 'Flint Stove Kit',
+  currency: 'USD',
+  price: '74.00',
+};
+const merinoCrew: ReadProductSpec = {
+  handle: 'merino-base-crew',
+  name: 'Merino Base Crew',
+  currency: 'USD',
+  price: '68.00',
+  compareAtPrice: '85.00',
+  // Its one creative was found stopped 27 days ago, so the check of the day before was the last.
+  lastReadDaysAgo: 28,
+};
+
+const tarnfell: StoreSpec = {
+  slug: 'tarnfell',
+  name: 'Tarnfell Outdoor',
+  domain: 'tarnfell.example',
+  pageId: '900000000000000000001',
+  country: 'ALL',
+  watchedDays: 36,
+  onShopify: true,
+  products: [driftTent, screePack, cinderJacket, flintStove, merinoCrew],
+  creatives: [
+    {
+      number: 1,
+      started: 81,
+      ended: 52,
+      text: 'Gear that has been out before you. Trade in any Tarnfell pack and take 20% off a new one.',
+      title: 'Pack trade-in',
+      description: 'Any Tarnfell pack, any age',
+      callToAction: 'Learn more',
+      links: ['/pages/trade-in'],
+    },
+    {
+      number: 2,
+      started: 68,
+      ended: 43,
+      text: 'We carried the Scree 45L for a week before we put our name on it. 1.4 kg, rain cover included.',
+      title: 'Scree 45L Pack',
+      description: 'Free returns for 60 days',
+      links: [screePack],
+    },
+    {
+      number: 3,
+      started: 61,
+      text: 'Room for five days, light enough for one. The Scree 45L weighs 1.4 kg and fits torsos from 43 to 53 cm.',
+      title: 'Scree 45L Pack',
+      description: 'Ships in two days',
+      platforms: ['FACEBOOK', 'INSTAGRAM', 'MESSENGER'],
+      links: [screePack],
+    },
+    {
+      number: 4,
+      started: 49,
+      stopped: 16,
+      restarted: 10,
+      text: '800 fill down, 390 grams, packs into its own pocket. The Cinder Down Jacket lives in our car boot.',
+      title: 'Cinder Down Jacket',
+      description: 'From $219',
+      links: [cinderJacket],
+    },
+    {
+      number: 5,
+      started: 44,
+      stopped: 27,
+      text: 'The base layer we wear on every trip. 100% merino, no itch, and it does not smell after three days.',
+      title: 'Merino Base Crew',
+      description: '$68, was $85',
+      links: [merinoCrew],
+    },
+    {
+      number: 6,
+      started: 40,
+      text: 'Half a litre at a rolling boil in under three minutes. Watch the Flint Stove Kit above the tree line.',
+      title: 'Flint Stove Kit',
+      description: 'Stove, pot and windscreen for $74',
+      media: 'video',
+      links: [flintStove],
+    },
+    {
+      number: 7,
+      started: 31,
+      stopped: 9,
+      text: 'New this month: the Drift 2P Tent. Two doors, two vestibules, 1.9 kg, and it goes up in four minutes.',
+      title: 'Drift 2P Tent',
+      description: '$289 with the footprint',
+      links: [driftTent],
+    },
+    {
+      number: 8,
+      started: 24,
+      stopped: 12,
+      text: 'One burner, one pot, one windscreen. The whole Flint Stove Kit packs into its own pot.',
+      title: 'Flint Stove Kit',
+      description: '$74, all in',
+      platforms: ['INSTAGRAM'],
+      links: [flintStove],
+    },
+    {
+      number: 9,
+      started: 9,
+      text: 'Trail Week is on. The Drift 2P Tent is $239 until Sunday, down from $289.',
+      title: 'Drift 2P Tent, $50 off',
+      description: 'Footprint included',
+      callToAction: 'Get offer',
+      links: [driftTent],
+    },
+    {
+      number: 10,
+      started: 8,
+      text: 'Trail Week: up to 25% off tents, packs and layers. Ends Sunday night.',
+      title: 'Trail Week sale',
+      description: 'Free shipping over $75',
+      links: ['/collections/trail-week', driftTent],
+    },
+    {
+      number: 11,
+      started: 5,
+      text: 'Larchline Journal slept ten nights in the Drift 2P. Read what held up and what did not.',
+      title: 'Field test: Drift 2P Tent',
+      callToAction: 'Learn more',
+      links: ['https://larchline-journal.example/reviews/drift-2p-tent'],
+    },
+    {
+      number: 12,
+      started: 0,
+      text: 'The Scree 45L now comes in slate. Same frame, same 1.4 kg, new colour.',
+      title: 'Scree 45L Pack in slate',
+      description: '$174',
+      links: [screePack],
+    },
+  ],
+};
+
+// A skincare store that sells in pounds. Its cream was cheaper for the two
+// weeks a creative for the sale ran, one product is gone from the store, and
+// two creatives still lead to a set that is sold out.
+const oatCream: ReadProductSpec = {
+  handle: 'oat-barrier-cream',
+  name: 'Oat Barrier Cream 50ml',
+  currency: 'GBP',
+  price: '24.00',
+  changes: [
+    { daysAgo: 20, price: '19.00', compareAtPrice: '24.00' },
+    { daysAgo: 5, price: '24.00' },
+  ],
+};
+const kelpCleanser: ReadProductSpec = {
+  handle: 'kelp-gel-cleanser',
+  name: 'Kelp Gel Cleanser 150ml',
+  currency: 'GBP',
+  price: '18.00',
+};
+const rosehipOil: ReadProductSpec = {
+  handle: 'rosehip-night-oil',
+  name: 'Rosehip Night Oil 30ml',
+  currency: 'GBP',
+  price: '32.00',
+  unreadable: true,
+  lastReadDaysAgo: 1,
+};
+const clayMask: ReadProductSpec = {
+  handle: 'clay-reset-mask',
+  name: 'Clay Reset Mask 75ml',
+  currency: 'GBP',
+  price: '21.00',
+  changes: [{ daysAgo: 13, state: 'removed' }],
+  // The check that found the page gone read nothing, so the one before it was the last to read the product.
+  lastReadDaysAgo: 14,
+};
+const starterTrio: ReadProductSpec = {
+  handle: 'starter-trio',
+  name: 'The Starter Trio',
+  currency: 'GBP',
+  price: '49.00',
+  compareAtPrice: '62.00',
+  changes: [{ daysAgo: 3, state: 'out_of_stock' }],
+};
+
+const dewmere: StoreSpec = {
+  slug: 'dewmere',
+  name: 'Dewmere Skin',
+  domain: 'dewmere.example',
+  pageId: '900000000000000000002',
+  country: 'GB',
+  watchedDays: 34,
+  onShopify: true,
+  products: [oatCream, kelpCleanser, rosehipOil, clayMask, starterTrio],
+  creatives: [
+    {
+      number: 1,
+      started: 96,
+      ended: 47,
+      text: 'Cleanser, cream and night oil in travel sizes. The Starter Trio is three steps and five minutes.',
+      title: 'The Starter Trio',
+      media: 'missing',
+      links: [starterTrio],
+    },
+    {
+      number: 2,
+      started: 52,
+      stopped: 12,
+      text: 'A weekly reset for skin that feels heavy. Kaolin clay, no fragrance, rinses clean in ten minutes.',
+      title: 'Clay Reset Mask',
+      description: '£21 for 75ml',
+      links: [clayMask],
+    },
+    {
+      number: 3,
+      started: 45,
+      text: 'Dry, tight, red? Oat Barrier Cream is made for skin that reacts to everything.',
+      title: 'Oat Barrier Cream',
+      description: 'Fragrance free, made in small batches',
+      links: [oatCream],
+    },
+    {
+      number: 4,
+      started: 41,
+      stopped: 30,
+      restarted: 22,
+      text: 'A gel cleanser that does not leave your face squeaky. Sea kelp and glycerin at pH 5.5.',
+      title: 'Kelp Gel Cleanser',
+      description: '£18 for 150ml',
+      links: [kelpCleanser],
+    },
+    {
+      number: 5,
+      started: 37,
+      text: 'New to Dewmere? Start with the trio: cleanser, cream and night oil for £49.',
+      title: 'The Starter Trio',
+      description: 'Save £13 on the three',
+      links: [starterTrio],
+    },
+    {
+      number: 6,
+      started: 20,
+      stopped: 5,
+      text: 'Barrier Week is here. Oat Barrier Cream is £19 until Sunday, down from £24.',
+      title: 'Oat Barrier Cream, now £19',
+      description: 'Barrier Week only',
+      callToAction: 'Get offer',
+      links: [oatCream],
+    },
+    {
+      number: 7,
+      started: 17,
+      text: 'Three drops before bed. Rosehip Night Oil for skin that looks tired by Thursday.',
+      title: 'Rosehip Night Oil',
+      description: 'Cold pressed, £32',
+      platforms: ['INSTAGRAM'],
+      links: [rosehipOil],
+    },
+    {
+      number: 8,
+      started: 11,
+      text: 'Cleanse, then seal it in. These are the two we would keep if we could only keep two.',
+      title: 'The everyday pair',
+      links: [kelpCleanser, oatCream],
+    },
+    {
+      number: 9,
+      started: 6,
+      text: 'Not sure where to start? Answer six questions and we will suggest a routine.',
+      title: 'Find your routine',
+      description: 'Takes two minutes',
+      callToAction: 'Learn more',
+      links: ['/pages/skin-quiz'],
+    },
+    {
+      number: 10,
+      started: 1,
+      text: 'A small box for someone who has everything. The Starter Trio, wrapped and ready to post.',
+      title: 'Gift the trio',
+      description: 'Free gift wrap',
+      links: [starterTrio],
+    },
+  ],
+};
+
+// A coffee equipment store that is not on Shopify, so it has creatives and no
+// product data. A store gets that mark once three of its product addresses
+// answered as no Shopify product. After that one address is tried each week,
+// which the newest product is still waiting for.
+const handGrinder: UnreadProductSpec = { handle: 'b38-hand-grinder', state: 'not_shopify' };
+const gooseneckKettle: UnreadProductSpec = { handle: 'brass-gooseneck-kettle', state: 'not_shopify' };
+const brewScale: UnreadProductSpec = { handle: 'slim-brew-scale', state: 'not_shopify' };
+const flatDripper: UnreadProductSpec = { handle: 'flat-dripper-02', state: 'not_shopify' };
+const brewDuo: UnreadProductSpec = { handle: 'brew-duo', state: 'unknown' };
+
+const brassfinch: StoreSpec = {
+  slug: 'brassfinch',
+  name: 'Brassfinch Coffee Tools',
+  domain: 'brassfinch.example',
+  pageId: '900000000000000000003',
+  country: 'ALL',
+  watchedDays: 31,
+  onShopify: false,
+  products: [handGrinder, gooseneckKettle, brewScale, flatDripper, brewDuo],
+  creatives: [
+    {
+      number: 1,
+      started: 72,
+      ended: 44,
+      text: 'Everything for a first pour-over in one box: dripper, 40 filters, a glass server and a scoop.',
+      title: 'Pour-over starter box',
+      description: '€54',
+      links: ['/products/pour-over-starter-box'],
+    },
+    {
+      number: 2,
+      started: 65,
+      ended: 38,
+      text: 'Free delivery on orders over €60, anywhere in the EU.',
+      title: 'Free EU delivery over €60',
+      links: ['/'],
+    },
+    {
+      number: 3,
+      started: 56,
+      text: '38 grind steps, steel burrs and no wobble. The B38 hand grinder goes from espresso to French press.',
+      title: 'B38 Hand Grinder',
+      description: '€89 with a spare burr set',
+      links: [handGrinder],
+    },
+    {
+      number: 4,
+      started: 47,
+      stopped: 19,
+      restarted: 8,
+      text: 'A slow, steady pour without the wrist ache. Brass gooseneck kettle, 600 ml, works on induction.',
+      title: 'Brass Gooseneck Kettle',
+      description: '€64',
+      links: [gooseneckKettle],
+    },
+    {
+      number: 5,
+      started: 36,
+      stopped: 29,
+      text: '0.1 gram steps and a timer that starts when you pour. The Slim Brew Scale fits under any dripper.',
+      title: 'Slim Brew Scale',
+      description: '€39',
+      links: [brewScale],
+    },
+    {
+      number: 6,
+      started: 26,
+      text: 'Why does a hand grinder cost €89? We took the B38 apart on the workbench to show you.',
+      title: 'Inside the B38',
+      callToAction: 'Learn more',
+      links: [handGrinder],
+    },
+    {
+      number: 7,
+      started: 14,
+      text: 'Flat bottom, three holes, even extraction. Dripper 02 is here in brass and in black.',
+      title: 'Flat Dripper 02',
+      description: '€32',
+      platforms: ['FACEBOOK', 'INSTAGRAM', 'THREADS'],
+      links: [flatDripper],
+    },
+    {
+      number: 8,
+      started: 7,
+      text: 'Bramblecup Notes tested six hand grinders under €100. Guess which one stayed on their counter.',
+      title: 'B38 review on Bramblecup Notes',
+      callToAction: 'Learn more',
+      links: ['https://bramblecup-notes.example/reviews/hand-grinders-under-100'],
+    },
+    {
+      number: 9,
+      started: 1,
+      text: 'Grinder and kettle together for €128. That is €25 less than buying them apart.',
+      title: 'The Brew Duo',
+      description: 'The B38 and the brass kettle',
+      links: [brewDuo],
+    },
+  ],
+};
+
+const STORES = [brassfinch, dewmere, tarnfell];
+
+function sampleIdOf(store: StoreSpec): string {
+  return `sample-${store.slug}`;
+}
+
+const SAMPLE_COMPETITOR_IDS = new Set(STORES.map(sampleIdOf));
+
+/**
+ * Whether an id is the id of a sample competitor. A real competitor has a
+ * random UUID for an id, so it never is.
+ */
+export function isSampleCompetitorId(id: string): boolean {
+  return SAMPLE_COMPETITOR_IDS.has(id);
+}
+
+/** One store of the set, as the readers answer about it. */
+interface BuiltStore {
+  summary: CompetitorSummary;
+  detail: CompetitorDetail;
+  /** The ones that started last first, as the reader of real creatives orders them. */
+  creatives: CreativeSummary[];
+  /** The ones most running creatives lead to first. */
+  products: TrackedProduct[];
+  /** The newest first. */
+  events: TimelineEntry[];
+}
+
+/** A timeline entry before it has its id. */
+type EntryDraft = Omit<TimelineEntry, 'id'>;
+
+/** A change of a product, as the refresh at `at` found it. */
+interface FoundChange {
+  at: number;
+  type: 'price_changed' | 'availability_changed';
+  change: ProductChange;
+}
+
+/** A product as it is now, with the changes the refreshes found on the way, oldest first. */
+function buildProduct(
+  spec: ProductSpec,
+  id: string,
+  url: string,
+  clock: Clock,
+): { summary: ProductSummary; changes: FoundChange[] } {
+  if ('state' in spec) {
+    const summary: ProductSummary = {
+      id,
+      url,
+      name: null,
+      currency: null,
+      lowestPrice: null,
+      highestPrice: null,
+      compareAtPrice: null,
+      available: null,
+      state: spec.state,
+      lastObservedAt: null,
+    };
+    return { summary, changes: [] };
+  }
+
+  const { currency } = spec;
+  let lowestPrice = spec.price;
+  let highestPrice = spec.highestPrice ?? spec.price;
+  let compareAtPrice = spec.compareAtPrice ?? null;
+  let available = true;
+  let state: ProductState = 'available';
+  const changes: FoundChange[] = [];
+
+  for (const found of spec.changes ?? []) {
+    const at = clock.refresh(found.daysAgo);
+    if ('price' in found) {
+      changes.push({
+        at,
+        type: 'price_changed',
+        change: { before: { currency, lowestPrice }, after: { currency, lowestPrice: found.price } },
+      });
+      lowestPrice = found.price;
+      highestPrice = found.price;
+      compareAtPrice = found.compareAtPrice ?? null;
+    } else {
+      const after = { available: found.state === 'available', state: found.state };
+      changes.push({ at, type: 'availability_changed', change: { before: { available, state }, after } });
+      ({ available, state } = after);
+    }
+  }
+
+  const summary: ProductSummary = {
+    id,
+    url,
+    name: spec.name,
+    currency,
+    lowestPrice,
+    highestPrice,
+    compareAtPrice,
+    available,
+    state: spec.unreadable ? 'unreadable' : state,
+    lastObservedAt: clock.refresh(spec.lastReadDaysAgo ?? 0),
+  };
+  return { summary, changes };
+}
+
+function buildStore(spec: StoreSpec, clock: Clock): BuiltStore {
+  const id = sampleIdOf(spec);
+  const firstLoad = clock.refresh(spec.watchedDays);
+  const lastRefresh = clock.refresh(0);
+  const drafts: EntryDraft[] = [];
+
+  const products = new Map(
+    spec.products.map((one) => [
+      one,
+      buildProduct(one, `${id}-product-${one.handle}`, `https://${spec.domain}/products/${one.handle}`, clock),
+    ]),
+  );
+
+  const creatives = spec.creatives.map((one): CreativeSummary => {
+    const number = String(one.number).padStart(2, '0');
+    const image = `/sample/${spec.slug}-creative-${number}.svg`;
+    const startedAt = clock.library(one.started);
+    // A creative that ran before the store was watched was first seen by the first load.
+    const firstSeenAt = clock.refresh(Math.min(one.started, spec.watchedDays));
+    const isBaseline = one.started >= spec.watchedDays;
+    // The first load reads a creative that ended before it as history, with the library's date for its end.
+    const history = one.ended !== undefined;
+    // How the creative stopped for good. One that ran again after its stop has none.
+    const stop =
+      one.ended !== undefined
+        ? { at: clock.library(one.ended), source: 'library' as const, lastSeenAt: firstLoad }
+        : one.stopped !== undefined && one.restarted === undefined
+          ? // The refresh that found it stopped saw it running the day before.
+            { at: clock.refresh(one.stopped), source: 'observed' as const, lastSeenAt: clock.refresh(one.stopped + 1) }
+          : null;
+
+    const noFile = { url: null, contentType: null };
+    const media: CreativeMediaItem[] =
+      one.media === 'video'
+        ? [{ kind: 'video', state: 'not_stored', ...noFile, posterUrl: image }]
+        : one.media === 'missing'
+          ? [{ kind: 'image', state: 'missing', ...noFile, posterUrl: null }]
+          : [{ kind: 'image', state: 'stored', url: image, contentType: 'image/svg+xml', posterUrl: null }];
+
+    const links = one.links.map((link): CreativeLink => {
+      if (typeof link === 'string') {
+        const url = link.startsWith('/') ? `https://${spec.domain}${link}` : link;
+        return { url, kind: classifyDestination(url, spec.domain), product: null };
+      }
+      const product = products.get(link)?.summary;
+      if (!product) throw new Error(`${spec.name} links to ${link.handle}, which is not among its products`);
+      // A product is tracked for the creatives that ran while the store was watched.
+      return { url: product.url, kind: 'product', product: history ? null : product };
+    });
+
+    const creative: CreativeSummary = {
+      id: `${id}-creative-${number}`,
+      libraryId: `${spec.pageId}${number}`,
+      state: stop ? 'stopped' : 'live',
+      startedAt,
+      stoppedAt: stop?.at ?? null,
+      stoppedSource: stop?.source ?? null,
+      firstSeenAt,
+      lastSeenAt: stop?.lastSeenAt ?? lastRefresh,
+      text: one.text,
+      title: one.title,
+      description: one.description ?? null,
+      callToAction: one.callToAction ?? 'Shop now',
+      platforms: one.platforms ?? ['FACEBOOK', 'INSTAGRAM'],
+      isBaseline,
+      media,
+      links,
+    };
+
+    const entry = { creative, product: null, change: null, linkedCreatives: [], isRestart: false };
+    drafts.push({ ...entry, type: 'creative_started', happenedAt: startedAt, observedAt: firstSeenAt, isBaseline });
+    if (stop?.source === 'library') {
+      drafts.push({ ...entry, type: 'creative_stopped', happenedAt: stop.at, observedAt: firstLoad, isBaseline: true });
+    }
+    // A stop and a restart that a refresh found are dated by that refresh.
+    if (one.stopped !== undefined) {
+      const at = clock.refresh(one.stopped);
+      drafts.push({ ...entry, type: 'creative_stopped', happenedAt: at, observedAt: at, isBaseline: false });
+    }
+    if (one.restarted !== undefined) {
+      const at = clock.refresh(one.restarted);
+      drafts.push({
+        ...entry,
+        type: 'creative_started',
+        happenedAt: at,
+        observedAt: at,
+        isBaseline: false,
+        isRestart: true,
+      });
+    }
+    return creative;
+  });
+  creatives.sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0) || a.libraryId.localeCompare(b.libraryId));
+
+  const leadsTo = (creative: CreativeSummary, product: ProductSummary) =>
+    creative.links.some((link) => link.product === product);
+
+  const tracked: TrackedProduct[] = [];
+  for (const { summary, changes } of products.values()) {
+    const linkedCreatives = creatives.filter((creative) => leadsTo(creative, summary));
+    tracked.push({
+      ...summary,
+      liveCreatives: linkedCreatives.filter((creative) => creative.state === 'live').length,
+    });
+    for (const { at, type, change } of changes) {
+      drafts.push({
+        type,
+        happenedAt: at,
+        observedAt: at,
+        isBaseline: false,
+        isRestart: false,
+        creative: null,
+        product: summary,
+        change,
+        linkedCreatives,
+      });
+    }
+  }
+  tracked.sort((a, b) => b.liveCreatives - a.liveCreatives || a.url.localeCompare(b.url));
+
+  // The sort keeps the order of entries of one moment, so the ids count up in the order of time.
+  const events = drafts
+    .sort((a, b) => a.happenedAt - b.happenedAt)
+    .map((draft, index): TimelineEntry => ({ id: `${id}-event-${String(index + 1).padStart(2, '0')}`, ...draft }))
+    .reverse();
+
+  const summary: CompetitorSummary = {
+    id,
+    name: spec.name,
+    storeDomain: spec.domain,
+    // It has no profile address, because one on a real site could be the address of a real page.
+    page: { id: spec.pageId, name: spec.name, profileUrl: null },
+    country: spec.country,
+    state: 'active',
+    refreshIntervalHours: 24,
+    nextRunAt: lastRefresh + DAY_MS,
+    lastSuccessAt: lastRefresh,
+    firstLoadDone: true,
+    // The store was added two minutes before its first load ran.
+    createdAt: firstLoad - 2 * 60 * 1000,
+    isSample: true,
+  };
+  const detail: CompetitorDetail = {
+    ...summary,
+    loadStoppedCreatives: true,
+    storePlatform: spec.onShopify ? 'shopify' : 'not_shopify',
+    missingProductData: spec.onShopify ? null : 'store_not_shopify',
+  };
+
+  return { summary, detail, creatives, products: tracked, events };
+}
+
+/**
+ * The sample set as it reads at one time. Each function answers what the
+ * reader of the same name in ../tracker answers for a workspace's own data,
+ * and null for an id that is no sample competitor.
+ */
+export interface SampleData {
+  /** The three sample competitors, by name. */
+  listCompetitors(): CompetitorSummary[];
+  getCompetitor(id: string): CompetitorDetail | null;
+  /** The whole timeline on one page, the newest entries first. */
+  listTimeline(id: string): TimelineResponse | null;
+  listCreatives(id: string, state?: 'live' | 'stopped'): CreativeSummary[] | null;
+  listProducts(id: string): TrackedProduct[] | null;
+}
+
+/**
+ * Builds the sample set for a reader at `now`, in milliseconds since 1970.
+ * Its last refresh is less than a day before `now` and everything else counts
+ * back from there, so the set always reads as recent.
+ */
+export function sampleData(now: number): SampleData {
+  const clock = clockAt(now);
+  const stores = new Map(STORES.map((spec) => [sampleIdOf(spec), buildStore(spec, clock)]));
+
+  return {
+    listCompetitors: () =>
+      [...stores.values()]
+        .map((store) => store.summary)
+        .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase())),
+    getCompetitor: (id) => stores.get(id)?.detail ?? null,
+    listTimeline(id) {
+      const store = stores.get(id);
+      return store ? { events: store.events, nextCursor: null } : null;
+    },
+    listCreatives(id, state) {
+      const creatives = stores.get(id)?.creatives;
+      if (!creatives) return null;
+      return state === undefined ? creatives : creatives.filter((creative) => creative.state === state);
+    },
+    listProducts: (id) => stores.get(id)?.products ?? null,
+  };
+}
+
+/**
+ * Whether a workspace reads the sample set in place of its own data. It does
+ * while it cannot have data of its own yet, which is while it has no data
+ * source to read from and no competitor either. A workspace with a competitor
+ * reads its own data even with no key, so adding the first competitor ends
+ * the sample.
+ *
+ * This is the one place that decides it. A part of the server that knows
+ * another reason why a workspace cannot have data yet adds that reason here.
+ */
+export function readsSampleData({ db, vexqo }: Pick<AppDeps, 'db' | 'vexqo'>, workspaceId: string): boolean {
+  const own = db
+    .select({ id: competitor.id })
+    .from(competitor)
+    .where(eq(competitor.workspaceId, workspaceId))
+    .limit(1)
+    .get();
+  if (own) return false;
+  return !vexqo.clientFor({ workspaceId, actor: { kind: 'user' } }).ok;
+}

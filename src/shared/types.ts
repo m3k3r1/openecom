@@ -37,6 +37,12 @@ export interface CompetitorSummary {
   /** False until the first load has finished. */
   firstLoadDone: boolean;
   createdAt: number;
+  /**
+   * True for a competitor of the built-in sample set. That is an invented
+   * store, shown until the workspace can have data of its own, and it cannot
+   * be changed or removed. False for a competitor of a workspace.
+   */
+  isSample: boolean;
 }
 
 /**
@@ -191,11 +197,19 @@ export type MediaState = 'stored' | 'missing' | 'not_stored';
 export interface CreativeMediaItem {
   kind: 'image' | 'video';
   state: MediaState;
-  /** Where this app serves the stored file, as `/api/media/<hash>`. Null unless the state is `stored`. */
+  /**
+   * Where this app serves the stored file, as `/api/media/<hash>`. A file of
+   * the sample set is at `/sample/<name>.svg`, which needs no session. Null
+   * unless the state is `stored`.
+   */
   url: string | null;
   /** The type of the stored file, such as `image/jpeg`. Null unless the state is `stored`. */
   contentType: string | null;
-  /** For a video: where this app serves its still image. Null for an image, and for a video with no stored still. */
+  /**
+   * For a video: where this app serves its still image, at an address of the
+   * same two forms as `url`. Null for an image, and for a video with no
+   * stored still.
+   */
   posterUrl: string | null;
 }
 
@@ -300,6 +314,7 @@ export interface CreativeListResponse {
  * - `NOTHING_TO_MATCH`: neither a store address nor a page was given.
  * - `ALREADY_TRACKED`: another competitor on the watchlist has this page or store.
  * - `PAGE_ALREADY_SET`: the competitor follows a page already, and a page cannot be swapped.
+ * - `SAMPLE_READ_ONLY`: the competitor is one of the sample set, which cannot be changed or removed.
  */
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
@@ -311,7 +326,8 @@ export type ApiErrorCode =
   | 'PAGE_NOT_FOUND'
   | 'NOTHING_TO_MATCH'
   | 'ALREADY_TRACKED'
-  | 'PAGE_ALREADY_SET';
+  | 'PAGE_ALREADY_SET'
+  | 'SAMPLE_READ_ONLY';
 
 export interface ApiError {
   code: ApiErrorCode;

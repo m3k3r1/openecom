@@ -1,6 +1,11 @@
 // The routes of the watchlist, under /api/competitors, with the timeline, the
-// creatives and the products of each competitor. Each one needs a session and
-// works on the workspace of that session only.
+// creatives and the products of each competitor.
+//
+// A route that writes needs a session and works on the workspace of that
+// session only. The five routes that read answer a session with its
+// workspace's own data, and answer from the sample set in ../sample/data when
+// there is no session, or when the workspace cannot have data of its own yet.
+// So a visitor with no session reads the sample set and nothing else.
 
 import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -19,7 +24,8 @@ import type {
   TimelineResponse,
 } from '../../shared/types';
 import type { AppDeps } from '../app';
-import { type AppEnv, currentWorkspaceId, requireSession } from '../auth/workspace';
+import { type AppEnv, currentSession, currentWorkspaceId, requireSession } from '../auth/workspace';
+import { isSampleCompetitorId, readsSampleData, type SampleData, sampleData } from '../sample/data';
 import {
   addCompetitor,
   CompetitorError,
@@ -45,6 +51,7 @@ const STATUS: Record<ApiErrorCode, ContentfulStatusCode> = {
   NOTHING_TO_MATCH: 422,
   ALREADY_TRACKED: 409,
   PAGE_ALREADY_SET: 409,
+  SAMPLE_READ_ONLY: 403,
 };
 
 /** A request that is turned down before it reaches a data function. */
@@ -154,8 +161,6 @@ function noSuchCompetitor(): RequestProblem {
 export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' | 'vexqo'>) {
   const routes = new Hono<AppEnv>();
 
-  routes.use('*', requireSession);
-
   routes.onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
     const problem = problemOf(error);
@@ -164,15 +169,41 @@ export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' 
     return c.json(problem, STATUS[problem.code]);
   });
 
+  /**
+   * The sample set, for a request that reads it. That is a request with no
+   * session, or one of a workspace that cannot have data of its own yet. Null
+   * for a request that reads its workspace's own data, which always has a
+   * session.
+   */
+  function sampleFor(c: Context<AppEnv>): SampleData | null {
+    const session = currentSession(c);
+    if (session && !readsSampleData({ db, vexqo }, session.workspaceId)) return null;
+    return sampleData(Date.now());
+  }
+
+  /**
+   * Turns down a change or a removal of a sample competitor. A workspace that
+   * reads its own data has no such competitor, so its request goes on and
+   * finds none.
+   */
+  function refuseSampleChange(workspaceId: string, id: string): void {
+    if (isSampleCompetitorId(id) && readsSampleData({ db, vexqo }, workspaceId)) {
+      throw new RequestProblem({
+        code: 'SAMPLE_READ_ONLY',
+        message: 'This competitor is sample data, which cannot be changed or removed.',
+      });
+    }
+  }
+
   // Looks a competitor up and saves nothing. The credits it costs are recorded under the user.
-  routes.post('/preview', async (c) => {
+  routes.post('/preview', requireSession, async (c) => {
     const workspaceId = currentWorkspaceId(c);
     const input = await readBody(c, previewBody);
     const preview = await previewCompetitor(vexqo, workspaceId, input, { kind: 'user' });
     return c.json({ preview } satisfies CompetitorPreviewResponse);
   });
 
-  routes.post('/', async (c) => {
+  routes.post('/', requireSession, async (c) => {
     const workspaceId = currentWorkspaceId(c);
     const input = await readBody(c, addBody);
     const added = addCompetitor(db, workspaceId, input, Date.now());
@@ -180,12 +211,15 @@ export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' 
   });
 
   routes.get('/', (c) => {
-    const competitors = listCompetitors(db, currentWorkspaceId(c));
+    const sample = sampleFor(c);
+    const competitors = sample ? sample.listCompetitors() : listCompetitors(db, currentWorkspaceId(c));
     return c.json({ competitors } satisfies CompetitorListResponse);
   });
 
   routes.get('/:id', (c) => {
-    const competitor = getCompetitor(db, currentWorkspaceId(c), c.req.param('id'));
+    const id = c.req.param('id');
+    const sample = sampleFor(c);
+    const competitor = sample ? sample.getCompetitor(id) : getCompetitor(db, currentWorkspaceId(c), id);
     if (!competitor) throw noSuchCompetitor();
     return c.json({ competitor } satisfies CompetitorResponse);
   });
@@ -197,7 +231,10 @@ export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' 
     if (given !== undefined && cursor === null) {
       throw new RequestProblem({ code: 'INVALID_REQUEST', message: 'cursor is not one that a timeline page gave.' });
     }
-    const page = listTimeline(db, currentWorkspaceId(c), c.req.param('id'), cursor);
+    const id = c.req.param('id');
+    const sample = sampleFor(c);
+    // A sample timeline is one page, so it gives no cursor and has no page after one.
+    const page = sample ? sample.listTimeline(id) : listTimeline(db, currentWorkspaceId(c), id, cursor);
     if (!page) throw noSuchCompetitor();
     return c.json(page satisfies TimelineResponse);
   });
@@ -208,28 +245,37 @@ export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' 
     if (state !== undefined && state !== 'live' && state !== 'stopped') {
       throw new RequestProblem({ code: 'INVALID_REQUEST', message: 'state must be live or stopped.' });
     }
-    const creatives = listCreatives(db, currentWorkspaceId(c), c.req.param('id'), state);
+    const id = c.req.param('id');
+    const sample = sampleFor(c);
+    const creatives = sample ? sample.listCreatives(id, state) : listCreatives(db, currentWorkspaceId(c), id, state);
     if (!creatives) throw noSuchCompetitor();
     return c.json({ creatives } satisfies CreativeListResponse);
   });
 
   // The products the creatives lead to, with what the last check of each found.
   routes.get('/:id/products', (c) => {
-    const products = listProducts(db, currentWorkspaceId(c), c.req.param('id'));
+    const id = c.req.param('id');
+    const sample = sampleFor(c);
+    const products = sample ? sample.listProducts(id) : listProducts(db, currentWorkspaceId(c), id);
     if (!products) throw noSuchCompetitor();
     return c.json({ products } satisfies ProductListResponse);
   });
 
-  routes.patch('/:id', async (c) => {
+  routes.patch('/:id', requireSession, async (c) => {
     const workspaceId = currentWorkspaceId(c);
+    const id = c.req.param('id');
+    refuseSampleChange(workspaceId, id);
     const changes = await readBody(c, changeBody);
-    const competitor = updateCompetitor(db, workspaceId, c.req.param('id'), changes, Date.now());
+    const competitor = updateCompetitor(db, workspaceId, id, changes, Date.now());
     if (!competitor) throw noSuchCompetitor();
     return c.json({ competitor } satisfies CompetitorResponse);
   });
 
-  routes.delete('/:id', (c) => {
-    if (!removeCompetitor(db, currentWorkspaceId(c), c.req.param('id'), env.DATA_DIR)) throw noSuchCompetitor();
+  routes.delete('/:id', requireSession, (c) => {
+    const workspaceId = currentWorkspaceId(c);
+    const id = c.req.param('id');
+    refuseSampleChange(workspaceId, id);
+    if (!removeCompetitor(db, workspaceId, id, env.DATA_DIR)) throw noSuchCompetitor();
     return c.body(null, 204);
   });
 

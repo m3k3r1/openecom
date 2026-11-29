@@ -157,8 +157,9 @@ describe('the timeline of a competitor', () => {
     expect(((await response.json()) as ApiError).code).toBe('INVALID_REQUEST');
   });
 
-  it('answers 401 with no session, and 404 for a competitor the workspace does not have', async () => {
-    expect((await tracker.send('GET', `/api/competitors/${competitorId}/timeline`, undefined, null)).status).toBe(401);
+  it('answers 404 with no session, and for a competitor the workspace does not have', async () => {
+    // A request with no session reads the sample set, which has no competitor of a workspace.
+    expect((await tracker.send('GET', `/api/competitors/${competitorId}/timeline`, undefined, null)).status).toBe(404);
     expect((await tracker.send('GET', `/api/competitors/${crypto.randomUUID()}/timeline`)).status).toBe(404);
   });
 });
@@ -208,8 +209,9 @@ describe('the creatives of a competitor', () => {
     expect(((await response.json()) as ApiError).code).toBe('INVALID_REQUEST');
   });
 
-  it('answer 401 with no session, and 404 for a competitor the workspace does not have', async () => {
-    expect((await tracker.send('GET', `/api/competitors/${competitorId}/creatives`, undefined, null)).status).toBe(401);
+  it('answer 404 with no session, and for a competitor the workspace does not have', async () => {
+    // A request with no session reads the sample set, which has no competitor of a workspace.
+    expect((await tracker.send('GET', `/api/competitors/${competitorId}/creatives`, undefined, null)).status).toBe(404);
     expect((await tracker.send('GET', `/api/competitors/${crypto.randomUUID()}/creatives`)).status).toBe(404);
   });
 });
