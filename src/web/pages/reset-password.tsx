@@ -14,8 +14,11 @@ import { requestPasswordReset, resetPassword, sessionProblemMessage } from '../l
 
 const route = getRouteApi('/account/reset-password');
 
-/** The command that sets a new password on an install with no mail server. */
-export const RESET_COMMAND = 'tsx scripts/reset-password.ts <email> <new password>';
+/**
+ * The command that sets a new password on an install with no mail server. It
+ * is the built script, because a production install has no development tools.
+ */
+export const RESET_COMMAND = "node dist/server/reset-password.js <email> '<new password>'";
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -187,6 +190,9 @@ export function ResetPasswordPage() {
       >
         <code>{RESET_COMMAND}</code>
       </pre>
+      <FieldHint className="text-center">
+        With Docker Compose, put <code className="font-mono">docker compose exec app</code> in front of it.
+      </FieldHint>
       <FieldHint className="text-center">
         The reset signs the account out everywhere and removes its agent tokens and its Slack address.
       </FieldHint>

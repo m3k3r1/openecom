@@ -35,9 +35,11 @@ test('with no mail server, the reset page gives the command that resets a passwo
   await page.getByRole('link', { name: 'Forgot password?' }).click();
 
   await expect(page).toHaveURL(`${BASE_URL}/reset-password`);
+  // The built script: a production install has no development tools to run the source with.
   await expect(page.locator('[data-slot="reset-command"]')).toHaveText(
-    'tsx scripts/reset-password.ts <email> <new password>',
+    "node dist/server/reset-password.js <email> '<new password>'",
   );
+  await expect(page.getByText('docker compose exec app')).toBeVisible();
   await expect(page.getByLabel('Email address')).toHaveCount(0);
 });
 
