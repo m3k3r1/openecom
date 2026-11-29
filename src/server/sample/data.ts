@@ -782,6 +782,9 @@ function buildStore(spec: StoreSpec, clock: Clock): BuiltStore {
     refreshIntervalHours: 24,
     nextRunAt: lastRefresh + DAY_MS,
     lastSuccessAt: lastRefresh,
+    // Every sample refresh ran through.
+    isStale: false,
+    staleReason: null,
     firstLoadDone: true,
     // The store was added two minutes before its first load ran.
     createdAt: firstLoad - 2 * 60 * 1000,

@@ -3,11 +3,12 @@ import type { Server } from 'node:http';
 import { createAdaptorServer, type HttpBindings } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
-import { createApp } from './app';
+import { type AppDeps, createApp } from './app';
 import { createAuth } from './auth/auth';
 import { openDatabase } from './db/client';
 import { loadEnv } from './env';
 import { createMailer } from './mail';
+import { accountCheckTask, createScheduler, refreshTask } from './scheduler/scheduler';
 import { systemMediaAccess } from './tracker/media';
 import { createVexqoProvider } from './vexqo/provider';
 
@@ -16,7 +17,10 @@ const database = openDatabase(env.DATA_DIR);
 const sendMail = env.mail && createMailer(env.mail);
 const auth = createAuth({ env, db: database.db, sendMail });
 const vexqo = createVexqoProvider({ env, db: database.db });
-const app = createApp({ env, db: database.db, auth, sendMail, vexqo, media: systemMediaAccess() });
+const deps: AppDeps = { env, db: database.db, auth, sendMail, vexqo, media: systemMediaAccess() };
+const app = createApp(deps);
+// What the server does on a schedule. A part that has more such work adds its task here.
+const scheduler = createScheduler([accountCheckTask(deps), refreshTask(deps)]);
 // With no `createServer` option the adaptor makes a plain HTTP server.
 const server = createAdaptorServer({ fetch: app.fetch }) as Server;
 
@@ -52,11 +56,17 @@ if (process.env.NODE_ENV === 'production') {
 
 server.listen(env.PORT, () => {
   console.log(`Listening on port ${env.PORT}. The app's address is ${env.APP_URL}`);
+  scheduler.start();
+  console.log('The scheduler looks for refreshes that are due once a minute.');
 });
 
 // Closing the database folds its write-ahead log back into the database file.
 // A signal ends the process without the 'exit' event, so each one exits by hand.
-process.once('exit', () => database.close());
+// A refresh that is cut off here is taken up again after the next start.
+process.once('exit', () => {
+  scheduler.stop();
+  database.close();
+});
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => process.exit(0));
 }

@@ -9,7 +9,7 @@ import { workspace } from '../db/schema';
 import type { Env } from '../env';
 import { recordUsage } from '../usage/ledger';
 import { createVexqoClient, type VexqoClient } from './client';
-import { createQueueRegistry, type QueueTime } from './queue';
+import { createQueueRegistry, type QueueTime, type RequestQueue } from './queue';
 import type { RequestContext, SpendGuard, SpendHold } from './types';
 
 /**
@@ -30,6 +30,18 @@ export interface VexqoProvider {
    * has none.
    */
   clientFor(context: RequestContext): VexqoClientResult;
+  /**
+   * A client on a key that no workspace has stored yet, to ask the data
+   * source about the key before it is saved. Its requests are recorded under
+   * the workspace and actor of `context`, like those of any other client.
+   */
+  clientForKey(apiKey: string, context: RequestContext): VexqoClient;
+  /**
+   * The queue the requests of a workspace go through, or null when the
+   * workspace has no key. Workspaces that use one key get the same queue, so
+   * the scheduler can count what runs on a key against that key's limits.
+   */
+  queueFor(workspaceId: string): RequestQueue | null;
 }
 
 export interface VexqoProviderOptions {
@@ -88,24 +100,29 @@ export function createVexqoProvider(options: VexqoProviderOptions): VexqoProvide
     return stored?.key ? decryptSecret(stored.key, env.APP_SECRET) : null;
   }
 
+  function clientOn(apiKey: string, context: RequestContext): VexqoClient {
+    const guards = (options.guards ?? []).flatMap((factory) => factory(context) ?? []);
+    return createVexqoClient({
+      apiUrl: env.VEXQO_API_URL,
+      apiKey,
+      queue: queues.forKey(apiKey),
+      fetch: options.fetch,
+      time: options.time,
+      guard: composeGuards(guards),
+      recordUsage: (entry) => recordUsage(db, entry),
+    });
+  }
+
   return {
     clientFor(context) {
       const apiKey = keyFor(context.workspaceId);
       if (apiKey === null) return { ok: false, reason: 'key_missing' };
-
-      const guards = (options.guards ?? []).flatMap((factory) => factory(context) ?? []);
-      return {
-        ok: true,
-        client: createVexqoClient({
-          apiUrl: env.VEXQO_API_URL,
-          apiKey,
-          queue: queues.forKey(apiKey),
-          fetch: options.fetch,
-          time: options.time,
-          guard: composeGuards(guards),
-          recordUsage: (entry) => recordUsage(db, entry),
-        }),
-      };
+      return { ok: true, client: clientOn(apiKey, context) };
+    },
+    clientForKey: clientOn,
+    queueFor(workspaceId) {
+      const apiKey = keyFor(workspaceId);
+      return apiKey === null ? null : queues.forKey(apiKey);
     },
   };
 }

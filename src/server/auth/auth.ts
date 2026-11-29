@@ -51,6 +51,15 @@ function hasWorkspace(db: Database): boolean {
 }
 
 /**
+ * Whether a new account can be made now. A self-hosted install has one
+ * account, so its sign-up is open only until that account exists. The hooks
+ * below refuse a sign-up by the same rule.
+ */
+export function signUpOpen({ env, db }: { env: Pick<Env, 'APP_MODE'>; db: Database }): boolean {
+  return env.APP_MODE !== 'selfhost' || !hasWorkspace(db);
+}
+
+/**
  * Ends every way into an account that was open before its password was
  * reset: the user's sessions, the agent tokens of the user's workspace, and
  * the workspace's Slack address. Email addresses are not verified, so a reset

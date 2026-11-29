@@ -8,13 +8,10 @@
 // So a visitor with no session reads the sample set and nothing else.
 
 import { type Context, Hono } from 'hono';
-import { HTTPException } from 'hono/http-exception';
-import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { z } from 'zod';
 import { dataSourceName } from '../../shared/name';
 import type {
   ApiError,
-  ApiErrorCode,
   CompetitorAddedResponse,
   CompetitorListResponse,
   CompetitorPreviewResponse,
@@ -39,35 +36,10 @@ import { listCreatives } from '../tracker/creatives';
 import { listProducts } from '../tracker/products';
 import { listTimeline, parseTimelineCursor } from '../tracker/timeline';
 import { KeyRefusedError, OutOfCreditsError } from '../vexqo/errors';
+import { answerProblems, RequestProblem, readBody } from './problems';
 
-const STATUS: Record<ApiErrorCode, ContentfulStatusCode> = {
-  UNAUTHORIZED: 401,
-  INVALID_REQUEST: 400,
-  NOT_FOUND: 404,
-  KEY_MISSING: 409,
-  KEY_REFUSED: 409,
-  OUT_OF_CREDITS: 402,
-  PAGE_NOT_FOUND: 422,
-  NOTHING_TO_MATCH: 422,
-  ALREADY_TRACKED: 409,
-  PAGE_ALREADY_SET: 409,
-  SAMPLE_READ_ONLY: 403,
-};
-
-/** A request that is turned down before it reaches a data function. */
-class RequestProblem extends Error {
-  readonly problem: ApiError;
-
-  constructor(problem: ApiError) {
-    super(problem.message);
-    this.name = 'RequestProblem';
-    this.problem = problem;
-  }
-}
-
-/** What to answer for an error a user can act on. Null for any other error. */
+/** What to answer for an error of the watchlist or the data source that a user can act on. Null for any other error. */
 function problemOf(error: unknown): ApiError | null {
-  if (error instanceof RequestProblem) return error.problem;
   if (error instanceof CompetitorError) return { code: error.code, message: error.message };
   if (error instanceof KeyRefusedError) {
     return { code: 'KEY_REFUSED', message: `${dataSourceName} refused the API key. Check the key in the settings.` };
@@ -142,18 +114,6 @@ const changeBody = z.object({
   ...pageFields,
 });
 
-/** Reads the JSON body of a request against a schema, or turns the request down. */
-async function readBody<Schema extends z.ZodType>(c: Context<AppEnv>, schema: Schema): Promise<z.output<Schema>> {
-  const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
-  if (parsed.success) return parsed.data;
-  const issue = parsed.error.issues[0];
-  const field = issue?.path.join('.');
-  throw new RequestProblem({
-    code: 'INVALID_REQUEST',
-    message: field ? `${field} ${issue?.message}.` : 'The request needs a JSON body.',
-  });
-}
-
 function noSuchCompetitor(): RequestProblem {
   return new RequestProblem({ code: 'NOT_FOUND', message: 'No such competitor.' });
 }
@@ -161,13 +121,7 @@ function noSuchCompetitor(): RequestProblem {
 export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' | 'vexqo'>) {
   const routes = new Hono<AppEnv>();
 
-  routes.onError((error, c) => {
-    if (error instanceof HTTPException) return error.getResponse();
-    const problem = problemOf(error);
-    // Anything else is a fault of the server or the data source, and the app answers it as one.
-    if (!problem) throw error;
-    return c.json(problem, STATUS[problem.code]);
-  });
+  routes.onError(answerProblems(problemOf));
 
   /**
    * The sample set, for a request that reads it. That is a request with no

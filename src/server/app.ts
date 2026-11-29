@@ -4,8 +4,11 @@ import { type AppEnv, resolveSession } from './auth/workspace';
 import type { Database } from './db/client';
 import type { Env } from './env';
 import type { SendMail } from './mail';
+import { appStateRoutes } from './routes/app-state';
 import { competitorRoutes } from './routes/competitors';
 import { mediaRoutes } from './routes/media';
+import { settingsRoutes } from './routes/settings';
+import { usageRoutes } from './routes/usage';
 import type { MediaAccess } from './tracker/media';
 import type { VexqoProvider } from './vexqo/provider';
 
@@ -50,8 +53,11 @@ export function createApp(deps: AppDeps) {
   // above never get here, because they answer without calling the next handler.
   app.use('/api/*', resolveSession(deps));
 
+  app.route('/api/app-state', appStateRoutes(deps));
   app.route('/api/competitors', competitorRoutes(deps));
   app.route('/api/media', mediaRoutes(deps));
+  app.route('/api/settings', settingsRoutes(deps));
+  app.route('/api/usage', usageRoutes(deps));
 
   return app;
 }

@@ -5,7 +5,7 @@
 // Adding loads nothing. It marks the first load as due, and the refresh
 // picks the competitor up from there.
 
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { dataSourceName } from '../../shared/name';
 import type {
   ApiErrorCode,
@@ -13,9 +13,10 @@ import type {
   CompetitorPreview,
   CompetitorSummary,
   PageSummary,
+  StaleReason,
 } from '../../shared/types';
 import { type Database, writeTransaction } from '../db/client';
-import { competitor } from '../db/schema';
+import { competitor, refreshRun } from '../db/schema';
 import { estimateCredits } from '../usage/estimate';
 import type { VexqoProvider } from '../vexqo/provider';
 import type { Actor, RequestContext } from '../vexqo/types';
@@ -32,6 +33,9 @@ import { deleteMediaFiles, forgetUnusedMedia, mediaHashesOf } from './media';
 
 /** How often a new competitor is refreshed. The preview estimates a month at this interval. */
 export const DEFAULT_REFRESH_INTERVAL_HOURS = 24;
+
+// A competitor is stale once this many runs in a row did not end complete.
+const STALE_AFTER_RUNS = 2;
 
 // The preview reads this many live creatives. They show the page's name, the
 // store it links to and a sample of its products, for 3 credits.
@@ -56,7 +60,25 @@ export class CompetitorError extends Error {
 
 type CompetitorRow = typeof competitor.$inferSelect;
 
-function toSummary(row: CompetitorRow): CompetitorSummary {
+/**
+ * Why a competitor is stale, or null when it is not. A paused competitor is
+ * never stale, because nobody expects it to be up to date. The reason is how
+ * the last of the runs that did not end complete ended.
+ */
+function staleReasonOf(db: Database, row: CompetitorRow): StaleReason | null {
+  if (row.state !== 'active' || row.missedRuns < STALE_AFTER_RUNS) return null;
+  const last = db
+    .select({ state: refreshRun.state })
+    .from(refreshRun)
+    .where(and(eq(refreshRun.competitorId, row.id), inArray(refreshRun.state, ['partial', 'failed'])))
+    .orderBy(desc(refreshRun.startedAt))
+    .limit(1)
+    .get();
+  return last?.state === 'partial' ? 'incomplete' : 'failed';
+}
+
+function toSummary(db: Database, row: CompetitorRow): CompetitorSummary {
+  const staleReason = staleReasonOf(db, row);
   return {
     id: row.id,
     name: row.name,
@@ -67,6 +89,8 @@ function toSummary(row: CompetitorRow): CompetitorSummary {
     refreshIntervalHours: row.refreshIntervalHours,
     nextRunAt: row.nextRunAt,
     lastSuccessAt: row.lastSuccessAt,
+    isStale: staleReason !== null,
+    staleReason,
     firstLoadDone: row.firstLoadDone,
     createdAt: row.createdAt,
     // A competitor in the database is always a workspace's own.
@@ -74,9 +98,9 @@ function toSummary(row: CompetitorRow): CompetitorSummary {
   };
 }
 
-function toDetail(row: CompetitorRow): CompetitorDetail {
+function toDetail(db: Database, row: CompetitorRow): CompetitorDetail {
   return {
-    ...toSummary(row),
+    ...toSummary(db, row),
     loadStoppedCreatives: row.loadStoppedCreatives,
     storePlatform: row.storePlatform,
     // Product data is read from Shopify stores only.
@@ -134,13 +158,13 @@ export function listCompetitors(db: Database, workspaceId: string): CompetitorSu
     .where(eq(competitor.workspaceId, workspaceId))
     .orderBy(sql`lower(${competitor.name})`, competitor.createdAt)
     .all()
-    .map(toSummary);
+    .map((row) => toSummary(db, row));
 }
 
 /** One competitor of a workspace, or null when the workspace has none with this id. */
 export function getCompetitor(db: Database, workspaceId: string, id: string): CompetitorDetail | null {
   const row = findRow(db, workspaceId, id);
-  return row ? toDetail(row) : null;
+  return row ? toDetail(db, row) : null;
 }
 
 export interface PreviewInput {
@@ -339,7 +363,7 @@ export function addCompetitor(
         : storeDomain !== null
           ? findByStoreAlone(tx, workspaceId, storeDomain)
           : undefined;
-    if (existing) return { competitor: toDetail(existing), created: false };
+    if (existing) return { competitor: toDetail(tx, existing), created: false };
 
     const row = tx
       .insert(competitor)
@@ -359,7 +383,7 @@ export function addCompetitor(
       })
       .returning()
       .get();
-    return { competitor: toDetail(row), created: true };
+    return { competitor: toDetail(tx, row), created: true };
   });
 }
 
@@ -461,7 +485,7 @@ export function updateCompetitor(
       .where(and(eq(competitor.workspaceId, workspaceId), eq(competitor.id, id)))
       .returning()
       .get();
-    return updated ? toDetail(updated) : null;
+    return updated ? toDetail(tx, updated) : null;
   });
 }
 

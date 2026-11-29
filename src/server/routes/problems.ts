@@ -1,0 +1,66 @@
+// How the routes turn a request down: one status for each error code, the
+// error a handler throws for a request it will not serve, and the reading of
+// a JSON body against a schema.
+
+import type { Context, ErrorHandler } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import type { z } from 'zod';
+import type { ApiError, ApiErrorCode } from '../../shared/types';
+import type { AppEnv } from '../auth/workspace';
+
+const STATUS: Record<ApiErrorCode, ContentfulStatusCode> = {
+  UNAUTHORIZED: 401,
+  INVALID_REQUEST: 400,
+  NOT_FOUND: 404,
+  KEY_MISSING: 409,
+  KEY_REFUSED: 409,
+  OUT_OF_CREDITS: 402,
+  PAGE_NOT_FOUND: 422,
+  NOTHING_TO_MATCH: 422,
+  ALREADY_TRACKED: 409,
+  PAGE_ALREADY_SET: 409,
+  SAMPLE_READ_ONLY: 403,
+  SELF_HOSTED_ONLY: 403,
+};
+
+/** A request that is turned down before it reaches a data function. */
+export class RequestProblem extends Error {
+  readonly problem: ApiError;
+
+  constructor(problem: ApiError) {
+    super(problem.message);
+    this.name = 'RequestProblem';
+    this.problem = problem;
+  }
+}
+
+/**
+ * The error handler of a group of routes. It answers a `RequestProblem`, and
+ * any other error that `problemOf` knows what to say for, with the problem
+ * and the status of its code. Anything else is a fault of the server or the
+ * data source, and the app answers it as one.
+ */
+export function answerProblems(problemOf: (error: unknown) => ApiError | null = () => null): ErrorHandler<AppEnv> {
+  return (error, c) => {
+    if (error instanceof HTTPException) return error.getResponse();
+    const problem = error instanceof RequestProblem ? error.problem : problemOf(error);
+    if (!problem) throw error;
+    return c.json(problem, STATUS[problem.code]);
+  };
+}
+
+/** Reads the JSON body of a request against a schema, or turns the request down. */
+export async function readBody<Schema extends z.ZodType>(
+  c: Context<AppEnv>,
+  schema: Schema,
+): Promise<z.output<Schema>> {
+  const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
+  if (parsed.success) return parsed.data;
+  const issue = parsed.error.issues[0];
+  const field = issue?.path.join('.');
+  throw new RequestProblem({
+    code: 'INVALID_REQUEST',
+    message: field ? `${field} ${issue?.message}.` : 'The request needs a JSON body.',
+  });
+}

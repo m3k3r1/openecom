@@ -17,6 +17,15 @@ export interface PageSummary {
  */
 export type CompetitorState = 'active' | 'paused' | 'needs_page';
 
+/**
+ * Why a competitor is stale. The code is stable, and the web app words it.
+ *
+ * - `incomplete`: the last refresh could not read a list to its end, so it
+ *   may have missed creatives, and it recorded no stop.
+ * - `failed`: the last refresh ended on an error before it was through.
+ */
+export type StaleReason = 'incomplete' | 'failed';
+
 /** One competitor, as the watchlist shows it. */
 export interface CompetitorSummary {
   id: string;
@@ -33,7 +42,15 @@ export interface CompetitorSummary {
    * never: the competitor is paused or has no page yet.
    */
   nextRunAt: number | null;
+  /** When a refresh last read everything, in milliseconds since 1970. Null when none has yet. */
   lastSuccessAt: number | null;
+  /**
+   * True when the last two refreshes or more did not end complete, so what
+   * the app shows may be out of date. A paused competitor is never stale.
+   */
+  isStale: boolean;
+  /** Why the competitor is stale. Null unless `isStale` is true. */
+  staleReason: StaleReason | null;
   /** False until the first load has finished. */
   firstLoadDone: boolean;
   createdAt: number;
@@ -301,6 +318,141 @@ export interface CreativeListResponse {
 }
 
 /**
+ * Whether the account behind a workspace's requests can pay for them. The
+ * code is stable, and the web app words it.
+ *
+ * - `ok`: nothing stands in the way of a refresh.
+ * - `key_refused`: the data source refused the API key. Scheduled refreshes
+ *   are stopped until the account answers again or another key is saved.
+ * - `out_of_credits`: the account had too few credits for a request.
+ *   Scheduled refreshes are stopped until the balance covers `creditsNeeded`.
+ *
+ * In both stopped states everything the app has stored stays readable.
+ */
+export type CreditState = 'ok' | 'key_refused' | 'out_of_credits';
+
+/** What the app state says about the workspace of the session. */
+export interface WorkspaceAppState {
+  id: string;
+  name: string;
+  /**
+   * True while the read routes answer this workspace from the sample set,
+   * because it cannot have data of its own yet.
+   */
+  readsSampleData: boolean;
+  /**
+   * Whether the workspace has stored an API key of its own. A workspace on
+   * the hosted version stores none, because every request there goes out
+   * with the server's key.
+   */
+  hasKey: boolean;
+  creditState: CreditState;
+  /**
+   * With `out_of_credits`: the credits the refused request needed. Null when
+   * the data source did not say, and in every other state.
+   */
+  creditsNeeded: number | null;
+  /** The address where credits for the data source are bought. */
+  buyCreditsUrl: string;
+}
+
+/**
+ * The answer of `GET /api/app-state`, which needs no session. The web app
+ * loads it first and decides by it what to show.
+ */
+export interface AppStateResponse {
+  mode: 'selfhost' | 'hosted';
+  /** Whether a new account can be made now. A self-hosted install closes sign-up once it has its account. */
+  signUpOpen: boolean;
+  /** True for a self-hosted install with no account yet. The first visitor makes it. */
+  needsFirstAccount: boolean;
+  /**
+   * Whether a forgotten password can be reset by mail. Without a mail server
+   * it is reset with a command on the server's host.
+   */
+  passwordResetByMail: boolean;
+  /** Null for a request with no session. */
+  workspace: WorkspaceAppState | null;
+}
+
+/** What the API says about a stored secret: whether there is one, and its mask. It never returns the secret. */
+export interface StoredSecret {
+  stored: boolean;
+  /** A few dots and the last four characters, so a user can tell two secrets apart. Null when none is stored. */
+  mask: string | null;
+}
+
+/** The answer of `GET /api/settings` and `PATCH /api/settings`. */
+export interface SettingsResponse {
+  workspace: {
+    name: string;
+    /** An IANA time zone name, such as `Europe/Lisbon`. */
+    timeZone: string;
+  };
+  /** The workspace's API key for the data source. */
+  key: StoredSecret;
+  creditState: CreditState;
+  /** As in `WorkspaceAppState`. */
+  creditsNeeded: number | null;
+  /** Whether the server has a mail server to send through. Without one no digest goes out by mail. */
+  mailConfigured: boolean;
+}
+
+/** The answer of `PUT /api/settings/key`: the key was accepted by the data source and is stored. */
+export interface KeySavedResponse {
+  key: StoredSecret;
+  /** The plan of the key's account, in the data source's own name. */
+  plan: string | null;
+  /** The credits the account has left. */
+  balance: number | null;
+  /** The state after the save. A key the data source accepts ends `key_refused` at once. */
+  creditState: CreditState;
+  creditsNeeded: number | null;
+}
+
+/** The credits a workspace used on one day for one competitor. */
+export interface UsageLine {
+  /**
+   * Null for requests made for no competitor, such as a keyword search or an
+   * account read, and for those of a competitor that was removed since.
+   */
+  competitorId: string | null;
+  /** The day in UTC, as `YYYY-MM-DD`. */
+  day: string;
+  credits: number;
+  requests: number;
+}
+
+/** What one competitor is expected to cost, worked out from what the app holds about it now. */
+export interface CompetitorCost {
+  id: string;
+  name: string;
+  /** The creatives the competitor runs now. */
+  liveCreatives: number;
+  /** The distinct products those creatives link to. */
+  products: number;
+  refreshIntervalHours: number;
+  /** The credits one refresh is expected to cost. A creative that stops adds a lookup, which is left out. */
+  perRun: number;
+  /** The refreshes of 30 days at `refreshIntervalHours`. */
+  perMonth: number;
+}
+
+/** The answer of `GET /api/usage`. */
+export interface UsageResponse {
+  /** How many days the lines cover: today so far and the whole days before it, in UTC. */
+  days: number;
+  /** The start of the first of those days, in milliseconds since 1970. */
+  since: number;
+  /** What was spent, the newest day first. */
+  lines: UsageLine[];
+  /** One entry for each competitor on the watchlist, by name. */
+  competitors: CompetitorCost[];
+  /** The credits the account has left. Null when the account could not be read, or no API key is set. */
+  balance: number | null;
+}
+
+/**
  * Why a request was turned down. The code is stable, so the web app decides
  * by it and never by the message.
  *
@@ -315,6 +467,7 @@ export interface CreativeListResponse {
  * - `ALREADY_TRACKED`: another competitor on the watchlist has this page or store.
  * - `PAGE_ALREADY_SET`: the competitor follows a page already, and a page cannot be swapped.
  * - `SAMPLE_READ_ONLY`: the competitor is one of the sample set, which cannot be changed or removed.
+ * - `SELF_HOSTED_ONLY`: the request is for a self-hosted install, and this is the hosted version.
  */
 export type ApiErrorCode =
   | 'UNAUTHORIZED'
@@ -327,7 +480,8 @@ export type ApiErrorCode =
   | 'NOTHING_TO_MATCH'
   | 'ALREADY_TRACKED'
   | 'PAGE_ALREADY_SET'
-  | 'SAMPLE_READ_ONLY';
+  | 'SAMPLE_READ_ONLY'
+  | 'SELF_HOSTED_ONLY';
 
 export interface ApiError {
   code: ApiErrorCode;
