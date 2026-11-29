@@ -1,0 +1,37 @@
+import { resolve } from 'node:path';
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { defineConfig, type Plugin } from 'vite';
+import { productName } from './src/shared/name.ts';
+
+const here = import.meta.dirname;
+
+// Sets the page title from the one place that spells the product's name.
+function productTitle(): Plugin {
+  return {
+    name: 'product-title',
+    transformIndexHtml: () => [{ tag: 'title', children: productName, injectTo: 'head' }],
+  };
+}
+
+// `vite build` builds the web app into dist/web, and `vite build --ssr` builds
+// the server into dist/server. In development the server loads this config and
+// runs Vite inside its own process, so there is no separate Vite command.
+export default defineConfig(({ isSsrBuild }) => ({
+  root: resolve(here, 'src/web'),
+  plugins: [react(), tailwindcss(), productTitle()],
+  build: isSsrBuild
+    ? {
+        rolldownOptions: { input: resolve(here, 'src/server/main.ts') },
+        outDir: resolve(here, 'dist/server'),
+        emptyOutDir: true,
+      }
+    : {
+        outDir: resolve(here, 'dist/web'),
+        emptyOutDir: true,
+        // Hex hashes have no separators and one letter case. The default
+        // base64 hashes can spell a word part that the name check forbids,
+        // which would fail a build at random.
+        rolldownOptions: { output: { hashCharacters: 'hex' as const } },
+      },
+}));

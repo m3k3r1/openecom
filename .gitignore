@@ -1,0 +1,25 @@
+# Dependencies and build output
+node_modules/
+/dist/
+
+# The database and stored media
+/data/
+
+# Settings with secrets
+.env
+.env.*
+!.env.example
+
+# Playwright output
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.log
