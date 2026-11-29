@@ -1,6 +1,6 @@
-// The routes of the watchlist, under /api/competitors, with the timeline and
-// the creatives of each competitor. Each one needs a session and works on the
-// workspace of that session only.
+// The routes of the watchlist, under /api/competitors, with the timeline, the
+// creatives and the products of each competitor. Each one needs a session and
+// works on the workspace of that session only.
 
 import { type Context, Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -15,6 +15,7 @@ import type {
   CompetitorPreviewResponse,
   CompetitorResponse,
   CreativeListResponse,
+  ProductListResponse,
   TimelineResponse,
 } from '../../shared/types';
 import type { AppDeps } from '../app';
@@ -29,6 +30,7 @@ import {
   updateCompetitor,
 } from '../tracker/competitors';
 import { listCreatives } from '../tracker/creatives';
+import { listProducts } from '../tracker/products';
 import { listTimeline, parseTimelineCursor } from '../tracker/timeline';
 import { KeyRefusedError, OutOfCreditsError } from '../vexqo/errors';
 
@@ -209,6 +211,13 @@ export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' 
     const creatives = listCreatives(db, currentWorkspaceId(c), c.req.param('id'), state);
     if (!creatives) throw noSuchCompetitor();
     return c.json({ creatives } satisfies CreativeListResponse);
+  });
+
+  // The products the creatives lead to, with what the last check of each found.
+  routes.get('/:id/products', (c) => {
+    const products = listProducts(db, currentWorkspaceId(c), c.req.param('id'));
+    if (!products) throw noSuchCompetitor();
+    return c.json({ products } satisfies ProductListResponse);
   });
 
   routes.patch('/:id', async (c) => {

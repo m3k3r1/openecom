@@ -73,7 +73,13 @@ function toSummary(row: CompetitorRow): CompetitorSummary {
 }
 
 function toDetail(row: CompetitorRow): CompetitorDetail {
-  return { ...toSummary(row), loadStoppedCreatives: row.loadStoppedCreatives, storePlatform: row.storePlatform };
+  return {
+    ...toSummary(row),
+    loadStoppedCreatives: row.loadStoppedCreatives,
+    storePlatform: row.storePlatform,
+    // Product data is read from Shopify stores only.
+    missingProductData: row.storePlatform === 'not_shopify' ? 'store_not_shopify' : null,
+  };
 }
 
 function findRow(db: Database, workspaceId: string, id: string): CompetitorRow | undefined {

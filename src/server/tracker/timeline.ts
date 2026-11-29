@@ -1,11 +1,14 @@
 // The timeline of a competitor, as the web app reads it: its events in order
-// of the day they happened, each with the creative it is about.
+// of the day they happened. An event about a creative comes with the creative.
+// An event about a product comes with the product, what changed, and the
+// creatives that link to it.
 
-import { and, desc, eq, inArray, lt, or } from 'drizzle-orm';
-import type { TimelineEntry, TimelineResponse } from '../../shared/types';
+import { and, asc, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import type { CreativeSummary, ProductValues, TimelineEntry, TimelineResponse } from '../../shared/types';
 import type { Database } from '../db/client';
-import { competitor, creative, timelineEvent } from '../db/schema';
+import { competitor, creative, creativeLink, product, timelineEvent } from '../db/schema';
 import { creativeSummaries } from './creatives';
+import { productSummary } from './products';
 
 /** How many entries one page of the timeline holds. */
 export const TIMELINE_PAGE_SIZE = 50;
@@ -26,8 +29,8 @@ export function parseTimelineCursor(text: string): TimelineCursor | null {
 
 /**
  * One page of the timeline of a competitor of a workspace, the newest entries
- * first, each with its creative. Pass the `nextCursor` of a page to read the
- * page after it. Null when the workspace has no competitor with this id.
+ * first. Pass the `nextCursor` of a page to read the page after it. Null when
+ * the workspace has no competitor with this id.
  */
 export function listTimeline(
   db: Database,
@@ -62,10 +65,53 @@ export function listTimeline(
   const page = rows.slice(0, TIMELINE_PAGE_SIZE);
   const last = page.at(-1);
 
+  const productIds = [...new Set(page.flatMap((row) => row.productId ?? []))];
+  const products = new Map(
+    productIds.length === 0
+      ? []
+      : db
+          .select()
+          .from(product)
+          .where(inArray(product.id, productIds))
+          .all()
+          .map((row) => [row.id, productSummary(row)]),
+  );
+  const linked =
+    productIds.length === 0
+      ? []
+      : db
+          .select({ productId: creativeLink.productId, creative })
+          .from(creativeLink)
+          .innerJoin(creative, eq(creative.id, creativeLink.creativeId))
+          .where(inArray(creativeLink.productId, productIds))
+          .orderBy(sql`${creative.startedAt} DESC NULLS LAST`, asc(creative.libraryId))
+          .all();
+
   const creativeIds = [...new Set(page.flatMap((row) => row.creativeId ?? []))];
-  const creativeRows =
-    creativeIds.length === 0 ? [] : db.select().from(creative).where(inArray(creative.id, creativeIds)).all();
-  const creatives = new Map(creativeSummaries(db, creativeRows).map((summary) => [summary.id, summary]));
+  const creativeRows = new Map(
+    creativeIds.length === 0
+      ? []
+      : db
+          .select()
+          .from(creative)
+          .where(inArray(creative.id, creativeIds))
+          .all()
+          .map((row) => [row.id, row]),
+  );
+  for (const { creative: row } of linked) creativeRows.set(row.id, row);
+  const creatives = new Map(
+    creativeSummaries(db, [...creativeRows.values()]).map((summary) => [summary.id, summary]),
+  );
+
+  // A creative with two links to one product is beside it once.
+  const linkedTo = new Map<string, Map<string, CreativeSummary>>();
+  for (const { productId, creative: row } of linked) {
+    const summary = creatives.get(row.id);
+    if (productId === null || !summary) continue;
+    const beside = linkedTo.get(productId) ?? new Map<string, CreativeSummary>();
+    beside.set(row.id, summary);
+    linkedTo.set(productId, beside);
+  }
 
   const events: TimelineEntry[] = page.map((row) => ({
     id: row.id,
@@ -75,6 +121,13 @@ export function listTimeline(
     isBaseline: row.isBaseline,
     isRestart: row.isRestart,
     creative: (row.creativeId && creatives.get(row.creativeId)) || null,
+    product: (row.productId && products.get(row.productId)) || null,
+    // The two values are what `recordProductEvent` stored, so they have the shape it takes.
+    change:
+      row.beforeValue && row.afterValue
+        ? { before: row.beforeValue as ProductValues, after: row.afterValue as ProductValues }
+        : null,
+    linkedCreatives: row.productId ? [...(linkedTo.get(row.productId)?.values() ?? [])] : [],
   }));
   return {
     events,

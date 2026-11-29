@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestDeps, type TestDeps } from '../../../test/helpers';
-import { competitor, creative, timelineEvent, workspace } from '../db/schema';
-import { type CreativeEvent, recordCreativeEvent } from './events';
+import { competitor, creative, product, timelineEvent, workspace } from '../db/schema';
+import { type CreativeEvent, type ProductEvent, recordCreativeEvent, recordProductEvent } from './events';
 
 const NOON = Date.UTC(2026, 10, 12, 12);
 const HOUR = 60 * 60 * 1000;
 
 let test: TestDeps;
 let started: CreativeEvent;
+let priceChanged: ProductEvent;
 
 beforeEach(() => {
   test = createTestDeps();
@@ -38,6 +39,27 @@ beforeEach(() => {
     happenedAt: NOON,
     observedAt: NOON,
     isBaseline: false,
+  };
+  const productId = db
+    .insert(product)
+    .values({
+      competitorId,
+      workspaceId,
+      url: 'https://north-peak.example/products/pack',
+      storeDomain: 'north-peak.example',
+      handle: 'pack',
+    })
+    .returning()
+    .get().id;
+  priceChanged = {
+    competitorId,
+    workspaceId,
+    productId,
+    type: 'price_changed',
+    observedAt: NOON,
+    isBaseline: false,
+    before: { currency: 'USD', lowestPrice: '60.00' },
+    after: { currency: 'USD', lowestPrice: '48.00' },
   };
 });
 
@@ -77,5 +99,35 @@ describe('recording an event of a creative', () => {
     recordCreativeEvent(test.deps.db, { ...started, happenedAt: NOON + 24 * HOUR, isRestart: true });
 
     expect(events().map((event) => event.isRestart).sort()).toEqual([false, true]);
+  });
+});
+
+describe('recording an event of a product', () => {
+  it('writes the event once for one check, with both values, dated by the check', () => {
+    expect(recordProductEvent(test.deps.db, priceChanged)).toBe(true);
+    expect(recordProductEvent(test.deps.db, priceChanged)).toBe(false);
+
+    expect(events()).toHaveLength(1);
+    expect(events()[0]).toMatchObject({
+      type: 'price_changed',
+      productId: priceChanged.productId,
+      creativeId: null,
+      happenedAt: NOON,
+      observedAt: NOON,
+      beforeValue: { currency: 'USD', lowestPrice: '60.00' },
+      afterValue: { currency: 'USD', lowestPrice: '48.00' },
+    });
+  });
+
+  it('writes a second change that a later check of the same day found as a new event', () => {
+    recordProductEvent(test.deps.db, priceChanged);
+    recordProductEvent(test.deps.db, {
+      ...priceChanged,
+      observedAt: NOON + HOUR,
+      before: priceChanged.after,
+      after: priceChanged.before,
+    });
+
+    expect(events().map((event) => event.happenedAt)).toEqual([NOON, NOON + HOUR]);
   });
 });

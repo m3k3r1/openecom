@@ -15,6 +15,7 @@ import { KeyRefusedError, OutOfCreditsError, VexqoError, type VexqoErrorKind } f
 import type { Actor, CreativeList, RequestContext } from '../vexqo/types';
 import { storeLiveRead, storeStoppedRead } from './creatives';
 import { storePendingMedia } from './media';
+import { checkProducts } from './products';
 import { resolveMissingCreatives } from './stops';
 
 export type RefreshDeps = Pick<AppDeps, 'env' | 'db' | 'vexqo' | 'media'>;
@@ -70,6 +71,12 @@ export interface StageContext {
   baseline: boolean;
   /** The time of this call of the run. */
   now: number;
+  /**
+   * The time of the first call of the run. It is earlier than `now` when this
+   * call goes on with a run that was interrupted. A stage that stores each
+   * small step with its time tells by it what the run has done already.
+   */
+  runStartedAt: number;
   progress: RunProgress;
 }
 
@@ -144,13 +151,20 @@ const stoppedCreatives: RefreshStage = {
   },
 };
 
+// After the stops are settled and the history is loaded, so that only the
+// creatives that run decide which products are read.
+const products: RefreshStage = {
+  name: 'products',
+  run: (context) => checkProducts(context),
+};
+
 const media: RefreshStage = {
   name: 'media',
   run: (context) => storePendingMedia(context.deps, context.competitor.id),
 };
 
 /** The stages of a run, in the order they run. A new stage is one more entry. */
-const STAGES: RefreshStage[] = [liveCreatives, stops, stoppedCreatives, media];
+const STAGES: RefreshStage[] = [liveCreatives, stops, stoppedCreatives, products, media];
 
 /** The run to go on with: the one an interruption left unfinished, or a new one. */
 function unfinishedOrNewRun(db: Database, tracked: CompetitorRow, now: number, actor: Actor): RunRow {
@@ -237,6 +251,7 @@ export async function runRefresh(
         competitor: { ...tracked, pageId },
         baseline,
         now,
+        runStartedAt: run.startedAt,
         progress,
       };
       const finished = STAGES.findIndex((stage) => stage.name === run.stage);

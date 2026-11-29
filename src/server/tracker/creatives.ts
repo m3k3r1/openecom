@@ -10,11 +10,12 @@
 import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 import type { CreativeLink, CreativeMediaItem, CreativeSummary } from '../../shared/types';
 import type { Database } from '../db/client';
-import { competitor, creative, creativeLink, creativeMedia, mediaFile } from '../db/schema';
+import { competitor, creative, creativeLink, creativeMedia, mediaFile, product } from '../db/schema';
 import type { Creative, CreativeList } from '../vexqo/types';
 import { recordCreativeEvent } from './events';
 import { classifyLinks, normaliseDestination } from './links';
 import { mediaSourcesOf, renewMediaSources } from './media';
+import { productSummary } from './products';
 
 type CompetitorRow = typeof competitor.$inferSelect;
 type CreativeRow = typeof creative.$inferSelect;
@@ -234,7 +235,8 @@ function mediaAddress(hash: string): string {
 
 /**
  * Turns stored creatives into the shape the web app receives, each with its
- * files and destinations. The order of `rows` is kept.
+ * files and its destinations, and each destination with the product it leads
+ * to. The order of `rows` is kept.
  */
 export function creativeSummaries(db: Database, rows: CreativeRow[]): CreativeSummary[] {
   const media = new Map<string, CreativeMediaItem[]>();
@@ -276,14 +278,20 @@ export function creativeSummaries(db: Database, rows: CreativeRow[]): CreativeSu
     }
 
     const destinations = db
-      .select({ creativeId: creativeLink.creativeId, url: creativeLink.destinationUrl, kind: creativeLink.kind })
+      .select({
+        creativeId: creativeLink.creativeId,
+        url: creativeLink.destinationUrl,
+        kind: creativeLink.kind,
+        product,
+      })
       .from(creativeLink)
+      .leftJoin(product, eq(product.id, creativeLink.productId))
       .where(inArray(creativeLink.creativeId, ids))
       .orderBy(asc(creativeLink.creativeId), asc(creativeLink.position))
       .all();
-    for (const { creativeId, url, kind } of destinations) {
+    for (const { creativeId, url, kind, product: linked } of destinations) {
       const items = links.get(creativeId) ?? [];
-      items.push({ url, kind });
+      items.push({ url, kind, product: linked && productSummary(linked) });
       links.set(creativeId, items);
     }
   }

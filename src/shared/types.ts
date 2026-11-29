@@ -39,11 +39,22 @@ export interface CompetitorSummary {
   createdAt: number;
 }
 
+/**
+ * Why a competitor's creatives come without product data. The code is stable,
+ * and the web app words it.
+ *
+ * - `store_not_shopify`: product data is read from Shopify stores only, and
+ *   this store answered as none.
+ */
+export type MissingProductDataReason = 'store_not_shopify';
+
 /** One competitor with its settings. */
 export interface CompetitorDetail extends CompetitorSummary {
   /** Whether the first load also reads the creatives that already stopped. */
   loadStoppedCreatives: boolean;
   storePlatform: 'unknown' | 'shopify' | 'not_shopify';
+  /** Why no product data is read for the competitor. Null while it is read. */
+  missingProductData: MissingProductDataReason | null;
 }
 
 /** What following a competitor is expected to cost, in credits. */
@@ -106,11 +117,67 @@ export interface CompetitorPreviewResponse {
  */
 export type LinkKind = 'product' | 'not_product' | 'other_store';
 
+/**
+ * What the last check of a product found.
+ *
+ * - `unknown`: no check has answered for the product yet.
+ * - `available`, `out_of_stock`: the check read the product.
+ * - `removed`: the store has no page at the product's address.
+ * - `unreadable`: the store gave no answer that could be read. The next
+ *   refresh tries again.
+ * - `not_shopify`: the page holds no Shopify product.
+ */
+export type ProductState = 'unknown' | 'available' | 'out_of_stock' | 'removed' | 'unreadable' | 'not_shopify';
+
+/**
+ * One product of a competitor's store. The name, the prices and the
+ * availability are what the last check that read the product found, at
+ * `lastObservedAt`. They stay when a later check reads nothing.
+ */
+export interface ProductSummary {
+  id: string;
+  /**
+   * The product's address, with no variant and no tracking. It is an http or
+   * https address, so it is safe to show as a link.
+   */
+  url: string;
+  /** The store's own name for the product. Show it as plain text. */
+  name: string | null;
+  currency: string | null;
+  /** A price is a decimal number in text, as the store gives it. This one is the lowest among the variants. */
+  lowestPrice: string | null;
+  highestPrice: string | null;
+  /** The price the store shows as the one before a discount. */
+  compareAtPrice: string | null;
+  /** Whether the store says the product can be bought. Null when it did not say. */
+  available: boolean | null;
+  state: ProductState;
+  /** When a check last read the product, in milliseconds since 1970. Null when none has. */
+  lastObservedAt: number | null;
+}
+
+/** A product with the number of running creatives that lead to it. */
+export interface TrackedProduct extends ProductSummary {
+  liveCreatives: number;
+}
+
+/** The answer of `GET /api/competitors/:id/products`: the products most running creatives lead to first. */
+export interface ProductListResponse {
+  products: TrackedProduct[];
+}
+
 /** One destination of a creative. Only http and https addresses are kept, so it is safe to show as a link. */
 export interface CreativeLink {
   /** The address without its tracking parameters. */
   url: string;
+  /** Says why a link has no product: it is no product page, or it leads to another store. */
   kind: LinkKind;
+  /**
+   * The product the link leads to. Null for a link that is no `product` link,
+   * and for one of a creative that had stopped before the app started to
+   * watch, whose product is not tracked.
+   */
+  product: ProductSummary | null;
 }
 
 /**
@@ -132,7 +199,7 @@ export interface CreativeMediaItem {
   posterUrl: string | null;
 }
 
-/** One creative of a competitor, with the copies of its files. */
+/** One creative of a competitor, with the copies of its files and the products its links lead to. */
 export interface CreativeSummary {
   id: string;
   /** The id Meta's library gives the creative. */
@@ -160,11 +227,33 @@ export interface CreativeSummary {
 
 export type TimelineEventType = 'creative_started' | 'creative_stopped' | 'price_changed' | 'availability_changed';
 
+/**
+ * A product on one side of a change. A `price_changed` entry carries
+ * `currency` and `lowestPrice`, and both sides are in the same currency. An
+ * `availability_changed` entry carries `available` and `state`.
+ */
+export interface ProductValues {
+  currency?: string | null;
+  lowestPrice?: string | null;
+  available?: boolean | null;
+  state?: ProductState;
+}
+
+/** What a refresh found changed about a product. */
+export interface ProductChange {
+  before: ProductValues;
+  after: ProductValues;
+}
+
 /** One entry of a competitor's timeline. */
 export interface TimelineEntry {
   id: string;
   type: TimelineEventType;
-  /** When the change happened, by the library's own date where it has one. */
+  /**
+   * When the change happened, by the library's own date where it has one. A
+   * store gives no date for a change of a product, so such an entry is dated
+   * by the refresh that found it.
+   */
   happenedAt: number;
   /** When a refresh found the change. */
   observedAt: number;
@@ -174,6 +263,15 @@ export interface TimelineEntry {
   isRestart: boolean;
   /** The creative the entry is about. Null for an entry about a product. */
   creative: CreativeSummary | null;
+  /** The product the entry is about, as it is now. Null for an entry about a creative. */
+  product: ProductSummary | null;
+  /** For an entry about a product: what changed. Null for an entry about a creative. */
+  change: ProductChange | null;
+  /**
+   * For an entry about a product: the creatives whose links lead to it, the
+   * ones that started last first. Empty for an entry about a creative.
+   */
+  linkedCreatives: CreativeSummary[];
 }
 
 /** The answer of `GET /api/competitors/:id/timeline`: one page, the newest entries first. */

@@ -116,8 +116,16 @@ describe('the first load of a competitor', () => {
       ['creative_stopped', ms(1786777200)],
     ]);
     expect(events.filter((event) => event.type === 'creative_stopped')).toHaveLength(2);
-    // Storing a stopped creative asks nothing about it or its products.
-    expect(tracker.fake.requests.map((request) => request.route)).toEqual(['list', 'list']);
+    // Storing a stopped creative asks nothing about it. The other requests
+    // read the four products that the running creatives lead to.
+    expect(tracker.fake.requests.map((request) => request.route)).toEqual([
+      'list',
+      'list',
+      'product',
+      'product',
+      'product',
+      'product',
+    ]);
   });
 
   it('reads the stopped creatives on the first load only', async () => {
@@ -164,37 +172,16 @@ describe('the first load of a competitor', () => {
         position: creativeLink.position,
         destinationUrl: creativeLink.destinationUrl,
         kind: creativeLink.kind,
-        productId: creativeLink.productId,
       })
       .from(creativeLink)
       .where(eq(creativeLink.creativeId, String(carousel?.id)))
       .orderBy(creativeLink.position)
       .all();
     expect(links).toEqual([
-      {
-        position: 0,
-        destinationUrl: 'https://fixture-trail.example/collections/autumn-kit',
-        kind: 'not_product',
-        productId: null,
-      },
-      {
-        position: 1,
-        destinationUrl: 'https://fixture-trail.example/products/ridge-daypack',
-        kind: 'product',
-        productId: null,
-      },
-      {
-        position: 2,
-        destinationUrl: 'https://fixture-trail.example/products/summit-bottle',
-        kind: 'product',
-        productId: null,
-      },
-      {
-        position: 3,
-        destinationUrl: 'https://fixture-trail.example/products/trail-cap',
-        kind: 'product',
-        productId: null,
-      },
+      { position: 0, destinationUrl: 'https://fixture-trail.example/collections/autumn-kit', kind: 'not_product' },
+      { position: 1, destinationUrl: 'https://fixture-trail.example/products/ridge-daypack', kind: 'product' },
+      { position: 2, destinationUrl: 'https://fixture-trail.example/products/summit-bottle', kind: 'product' },
+      { position: 3, destinationUrl: 'https://fixture-trail.example/products/trail-cap', kind: 'product' },
     ]);
   });
 

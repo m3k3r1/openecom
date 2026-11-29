@@ -125,7 +125,9 @@ describe('the timeline of a competitor', () => {
 
     const [entry] = await timeline();
 
-    expect(entry?.creative?.links).toEqual([{ url: 'https://north-peak.example/products/pack', kind: 'product' }]);
+    expect(entry?.creative?.links).toMatchObject([
+      { url: 'https://north-peak.example/products/pack', kind: 'product' },
+    ]);
   });
 
   it('is read in pages of fifty that leave no entry out and show none twice', async () => {

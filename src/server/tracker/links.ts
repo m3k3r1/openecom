@@ -35,6 +35,10 @@ const TRACKING_PARAMETERS = new Set([
 // sit below a collection or a language, as in `/en-gb/products/pack`.
 const PRODUCT_PATH = /(?:^|\/)products\/[^/]+/;
 
+// The path of a product page: a language part such as `/en-gb` when there is
+// one, anything else, then `/products/` and the handle.
+const PRODUCT_ADDRESS_PATH = /^(\/[a-z]{2}(?:-[a-z]{2})?(?=\/))?(?:\/.*?)?\/products\/([^/]+)/i;
+
 /** One destination of a creative, as it is stored. */
 export interface ClassifiedLink {
   /** The normalised address. */
@@ -79,6 +83,37 @@ export function classifyDestination(url: string, storeDomain: string | null): Li
   const domain = hostname.toLowerCase().replace(/^www\./, '');
   if (storeDomain !== null && domain !== storeDomain && !domain.endsWith(`.${storeDomain}`)) return 'other_store';
   return PRODUCT_PATH.test(pathname) ? 'product' : 'not_product';
+}
+
+/** A product of a store, named by its address. */
+export interface ProductAddress {
+  /** The address every link to the product maps to. */
+  url: string;
+  /** The domain the page is on, in lower case and with no `www.`. */
+  storeDomain: string;
+  handle: string;
+}
+
+/**
+ * The product a normalised destination of the kind `product` leads to. Links
+ * to one product differ in more than their tracking: one picks a variant, one
+ * goes through a collection. All of them give the same address here, which is
+ * the store, the language part and the handle. A product is read and paid for
+ * once for each such address, so two addresses for one product would cost
+ * twice and tell every change twice.
+ *
+ * The language part stays, because a store can sell at another price there.
+ * Null for a destination with no product handle in its path.
+ */
+export function productAddress(url: string): ProductAddress | null {
+  const { protocol, host, hostname, pathname } = new URL(url);
+  const [, language = '', handle] = PRODUCT_ADDRESS_PATH.exec(pathname) ?? [];
+  if (handle === undefined) return null;
+  return {
+    url: `${protocol}//${host}${language}/products/${handle}`,
+    storeDomain: hostname.toLowerCase().replace(/^www\./, ''),
+    handle,
+  };
 }
 
 /**

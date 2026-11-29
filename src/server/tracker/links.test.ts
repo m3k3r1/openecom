@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyDestination, classifyLinks, normaliseDestination } from './links';
+import { classifyDestination, classifyLinks, normaliseDestination, productAddress } from './links';
 
 const STORE = 'north-peak.example';
 
@@ -106,5 +106,40 @@ describe('the links of a creative', () => {
       { url: 'https://north-peak.example/products/pack', kind: 'product' },
       { url: 'https://gear-outlet.example/products/pack', kind: 'other_store' },
     ]);
+  });
+});
+
+describe('the product a destination leads to', () => {
+  it('is the same address for a link that picks a variant, goes through a collection or ends in a slash', () => {
+    for (const link of [
+      'https://north-peak.example/products/pack',
+      'https://north-peak.example/products/pack?variant=441',
+      'https://north-peak.example/collections/autumn/products/pack',
+      'https://north-peak.example/products/pack/',
+    ]) {
+      expect(productAddress(link), link).toEqual({
+        url: 'https://north-peak.example/products/pack',
+        storeDomain: 'north-peak.example',
+        handle: 'pack',
+      });
+    }
+  });
+
+  it('keeps the language part of the path, because a store can sell at another price there', () => {
+    expect(productAddress('https://north-peak.example/en-gb/collections/autumn/products/pack?variant=441')?.url).toBe(
+      'https://north-peak.example/en-gb/products/pack',
+    );
+  });
+
+  it('keeps the host as the link has it, and names the store without `www.`', () => {
+    expect(productAddress('https://www.north-peak.example/products/pack')).toMatchObject({
+      url: 'https://www.north-peak.example/products/pack',
+      storeDomain: 'north-peak.example',
+    });
+  });
+
+  it('is none for a destination with no product handle', () => {
+    expect(productAddress('https://north-peak.example/collections/autumn')).toBeNull();
+    expect(productAddress('https://north-peak.example/products/')).toBeNull();
   });
 });

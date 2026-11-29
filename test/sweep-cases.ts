@@ -103,5 +103,6 @@ export const sweepCases: Record<string, SweepCase> = {
   'DELETE /api/competitors/:id': (context) => new Request(theirCompetitor(context), { method: 'DELETE' }),
   'GET /api/competitors/:id/timeline': (context) => new Request(`${theirCompetitor(context)}/timeline`),
   'GET /api/competitors/:id/creatives': (context) => new Request(`${theirCompetitor(context)}/creatives`),
+  'GET /api/competitors/:id/products': (context) => new Request(`${theirCompetitor(context)}/products`),
   'GET /api/media/:hash': (context) => new Request(theirStoredFile(context)),
 };
