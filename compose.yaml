@@ -1,0 +1,28 @@
+# Runs the app from this folder with `docker compose up -d --build`.
+# docs/self-hosting.md has the steps.
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    # The settings, with APP_SECRET among them. You create this file, and it
+    # stays out of Git and out of the image. Without it the app does not start.
+    env_file:
+      - .env
+    # These two describe the inside of the container, so they are fixed here
+    # and a line in .env does not change them.
+    environment:
+      PORT: "3000"
+      DATA_DIR: /app/data
+    # Only this machine can reach the app. The first person to open a new
+    # install becomes its admin, so create your account before you change this
+    # line or put a reverse proxy in front. To use another port on this
+    # machine, change the middle number and set APP_URL in .env to match.
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - data:/app/data
+
+volumes:
+  # The database and the stored media.
+  data:
