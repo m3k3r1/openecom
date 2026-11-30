@@ -2,6 +2,8 @@
 // Meta's library and a "page" is the party that runs it. The names of the
 // data source's own fields stay inside this folder.
 
+import type { PageDetails } from '../../shared/types';
+
 /** Who caused a request: a signed-in user, the scheduler, or one agent token. */
 export type Actor = { kind: 'user' } | { kind: 'schedule' } | { kind: 'token'; tokenId: string };
 
@@ -72,6 +74,12 @@ export interface Creative {
   endedAt: number | null;
   /** The platforms the creative runs on, as the library spells them. */
   platforms: string[];
+  /** How many creatives the library groups with this one, itself included. Null when it does not say. */
+  versionCount: number | null;
+  /** The library's name for the format, such as `IMAGE`, `VIDEO` or `DCO`. Null when it gives none. */
+  format: string | null;
+  /** The two-letter codes of the countries the library says the creative reached, in upper case. */
+  reachedCountries: string[];
   text: string | null;
   title: string | null;
   description: string | null;
@@ -82,9 +90,17 @@ export interface Creative {
   media: CreativeMedia[];
 }
 
+/** What the library says about a page, mapped from the answer that carries it. The caller adds when it was read. */
+export type PageDetailsRead = Omit<PageDetails, 'readAt'>;
+
 /** What a list read or a keyword search returns. */
 export interface CreativeList {
   creatives: Creative[];
+  /**
+   * What the library says about the page of the list. Null for a read that
+   * did not ask for it, and for one whose answer carried none.
+   */
+  pageDetails: PageDetailsRead | null;
   /**
    * True when every page was read and none reported a refused request. Only a
    * complete read can show that a creative is gone. When this is false,

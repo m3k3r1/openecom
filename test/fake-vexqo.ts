@@ -47,12 +47,19 @@ export interface RawCreativeSpec {
   text?: string;
   title?: string;
   linkUrl?: string;
+  /** How many creatives the library groups with this one. 1 when left out, and `null` for a library that does not say. */
+  versions?: number | null;
+  /** The library's name for the format, such as `VIDEO` or `DCO`. `IMAGE` when left out. */
+  format?: string;
+  /** The codes of the countries the library says the creative reached. None when left out. */
+  countries?: string[];
 }
 
 /**
  * Builds one creative record in the shape the API returns, with one image in
  * both of its sizes. For a carousel, a video or a catalog creative, copy a
- * record from the fixture file and change it.
+ * record from the fixture file and change it. The format named here changes
+ * the `display_format` alone, and the record keeps its one image.
  */
 export function rawCreative(spec: RawCreativeSpec): RawRecord {
   const pageId = spec.pageId ?? FIXTURE_PAGE_ID;
@@ -72,8 +79,9 @@ export function rawCreative(spec: RawCreativeSpec): RawRecord {
     start_date_formatted: formatted(start),
     end_date: end,
     end_date_formatted: formatted(end),
-    collation_count: 1,
+    collation_count: spec.versions === undefined ? 1 : spec.versions,
     publisher_platform: ['FACEBOOK', 'INSTAGRAM'],
+    targeted_or_reached_countries: spec.countries ?? [],
     snapshot: {
       page_id: pageId,
       page_name: pageName,
@@ -83,7 +91,7 @@ export function rawCreative(spec: RawCreativeSpec): RawRecord {
       link_description: null,
       cta_text: 'Shop now',
       cta_type: 'SHOP_NOW',
-      display_format: 'IMAGE',
+      display_format: spec.format ?? 'IMAGE',
       link_url: spec.linkUrl ?? `https://fixture-trail.example/products/item-${spec.id}`,
       images: [
         {
@@ -106,6 +114,117 @@ export function rawCreatives(
 ): RawRecord[] {
   const { firstId = 880000000001, ...rest } = spec;
   return Array.from({ length: count }, (_, index) => rawCreative({ ...rest, id: String(firstId + index) }));
+}
+
+export interface RawPageInfoSpec {
+  pageId: string;
+  pageName?: string;
+  likes?: number;
+  /** The library's word for the page's verification, such as `BLUE_VERIFIED` or `NOT_VERIFIED`. */
+  verification?: string;
+  category?: string;
+  /** `null` builds a page with no Instagram account. */
+  instagram?: { username: string; followers: number; verified?: boolean } | null;
+  /** The name of the confirmed owner. `null` builds a page with none. */
+  owner?: string | null;
+  /** `null` builds a page with no about text. */
+  about?: string | null;
+  /** When the page was created, in seconds since 1970. */
+  createdAt?: number;
+  /** When its name changed, in seconds since 1970, once for each change. */
+  nameChangedAt?: number[];
+  /** The countries the page is managed from, with the number of people in each. */
+  managedFrom?: { country: string; people: number }[];
+  /** The pages of the same brand in other countries. */
+  relatedPages?: { pageId: string; pageName: string; country: string; countryName: string }[];
+}
+
+/**
+ * Builds what the API returns as `page_info` for a list request that asks
+ * for it, in the shape of a real answer. Every value is invented.
+ */
+export function rawPageInfo(spec: RawPageInfoSpec): RawRecord {
+  const { pageId } = spec;
+  const pageName = spec.pageName ?? 'Fixture Trail Co';
+  const profile = `https://www.facebook.com/page-${pageId}-example/`;
+  const instagram =
+    spec.instagram === undefined ? { username: 'fixture_trail_example', followers: 9400 } : spec.instagram;
+  const owner = spec.owner === undefined ? 'Fixture Trail Holdings Example' : spec.owner;
+  const about = spec.about === undefined ? 'Packs, bottles and caps for long days out.' : spec.about;
+  const verification = spec.verification ?? 'NOT_VERIFIED';
+  const category = spec.category ?? 'Outdoor equipment store';
+
+  return {
+    page: {
+      name: pageName,
+      id: pageId,
+      url: profile,
+      about: about === null ? null : { text: about },
+      is_delegate_page_with_linked_primary_profile: false,
+      confirmed_page_owner:
+        owner === null
+          ? null
+          : {
+              name: owner,
+              information: {
+                address: { city: null, country: 'US', postal_code: null, state: null },
+                phone_number: null,
+              },
+              id: `61${pageId}`,
+            },
+      pages_transparency_info: {
+        history_items: [
+          { event_time: spec.createdAt ?? 1394611200, item_type: 'CREATION' },
+          ...(spec.nameChangedAt ?? []).map((changedAt) => ({ event_time: changedAt, item_type: 'NAME_CHANGE' })),
+        ],
+        state_media_country_label: null,
+        id: pageId,
+        admin_locations: {
+          admin_country_counts: (
+            spec.managedFrom ?? [
+              { country: 'United States', people: 4 },
+              { country: 'Canada', people: 1 },
+            ]
+          ).map((entry, index) => ({
+            count: entry.people,
+            country: { iso_name: entry.country, id: `71${pageId}${index}` },
+          })),
+        },
+      },
+    },
+    ad_library_page_info: {
+      page_info: {
+        page_name: pageName,
+        page_is_deleted: false,
+        page_is_actioned: false,
+        profile_photo: `https://media.fixture-trail.example/pages/${pageId}-profile.jpg`,
+        related_pages: (spec.relatedPages ?? []).map((related) => ({
+          category_name: category,
+          country: related.country,
+          country_name: related.countryName,
+          page_id: related.pageId,
+          page_name: related.pageName,
+          page_verification: verification,
+          profile_image_uri: `https://media.fixture-trail.example/pages/${related.pageId}-profile.jpg`,
+        })),
+        has_blank_ads: false,
+        hidden_ads: 0,
+        page_profile_uri: profile,
+        page_id: pageId,
+        page_verification: verification,
+        entity_type: 'PAGE',
+        page_alias: `page-${pageId}-example`,
+        likes: spec.likes ?? 18250,
+        page_category: category,
+        ig_verification: instagram?.verified ?? false,
+        ig_username: instagram?.username ?? null,
+        ig_followers: instagram?.followers ?? null,
+      },
+    },
+    ad_library_user: null,
+    ad_library_system_status: { system_status: { status: 'OK', active_issues: [] } },
+    xfb_ad_library_is_captcha_required: false,
+  };
 }
 
 export interface RawVariantSpec {
@@ -274,6 +393,13 @@ export interface FakeVexqo {
   setPage(pageId: string, creatives: { live?: RawRecord[]; stopped?: RawRecord[] }): void;
   /** The lists of a page, to read or to change in place. */
   page(pageId: string): { live: RawRecord[]; stopped: RawRecord[] };
+  /**
+   * Sets what a list request that asks for the page's details answers as
+   * `page_info`. `null` makes it answer none, as the API does when it could
+   * not get them. A page that was never set answers details made up from its
+   * id and the name on its creatives.
+   */
+  setPageInfo(pageId: string, pageInfo: RawRecord | null): void;
   /** Sets what a keyword search for `query` finds. */
   setSearch(query: string, records: RawRecord[]): void;
   /**
@@ -366,6 +492,7 @@ export function createFakeVexqo(options: FakeVexqoOptions = {}): FakeVexqo {
   const accountFixture = fixture('account');
 
   const pages = new Map<string, { live: RawRecord[]; stopped: RawRecord[] }>();
+  const pageInfos = new Map<string, RawRecord | null>();
   const searches = new Map<string, RawRecord[]>();
   const singles = new Map<string, RawRecord>();
   const products = new Map<string, RawRecord>();
@@ -408,6 +535,9 @@ export function createFakeVexqo(options: FakeVexqoOptions = {}): FakeVexqo {
         pages.set(pageId, lists);
       }
       return lists;
+    },
+    setPageInfo(pageId, pageInfo) {
+      pageInfos.set(pageId, pageInfo);
     },
     setSearch(query, records) {
       searches.set(query.trim().toLowerCase(), records);
@@ -577,6 +707,15 @@ export function createFakeVexqo(options: FakeVexqoOptions = {}): FakeVexqo {
     return { ...copy(record), links: { details: `${FAKE_API_URL}/facebook/ads/${String(record.ad_archive_id)}` } };
   }
 
+  /** What a list request that asks for the details of a page gets as `page_info`. */
+  function pageInfoOf(pageId: string): RawRecord | null {
+    const set = pageInfos.get(pageId);
+    if (set !== undefined) return copy(set);
+    const lists = pages.get(pageId) ?? { live: [], stopped: [] };
+    const named = [...lists.live, ...lists.stopped].find((record) => typeof record.page_name === 'string');
+    return rawPageInfo({ pageId, pageName: named ? String(named.page_name) : `Page ${pageId}` });
+  }
+
   function list(query: Record<string, string>): Answer {
     const q = (query.q ?? '').trim() || null;
     const pageId = query.page_id ?? null;
@@ -610,10 +749,11 @@ export function createFakeVexqo(options: FakeVexqoOptions = {}): FakeVexqo {
     if (q === null && pageId === null) {
       return { status: 422, body: { detail: 'Give a search text as q, a page_id, or both' } };
     }
-    if (isTrue(query.include_page_info) && pageId === null) {
+    const withPageInfo = isTrue(query.include_page_info);
+    if (withPageInfo && pageId === null) {
       return { status: 422, body: { detail: 'include_page_info needs a page_id: it describes one page' } };
     }
-    if (isTrue(query.include_page_info) && cursor !== null) {
+    if (withPageInfo && cursor !== null) {
       return {
         status: 422,
         body: { detail: 'include_page_info goes with the first ads of a search, not with a cursor' },
@@ -687,7 +827,7 @@ export function createFakeVexqo(options: FakeVexqoOptions = {}): FakeVexqo {
       limit,
       cursor,
       include_products: false,
-      include_page_info: false,
+      include_page_info: withPageInfo,
       include_creative_assets: false,
       view: 'raw',
     };
@@ -707,6 +847,8 @@ export function createFakeVexqo(options: FakeVexqoOptions = {}): FakeVexqo {
           refused_requests: refusedRequests,
           ad_library_url: `https://www.facebook.com/ads/library/?active_status=${status}&country=${parameters.country}`,
         },
+        // The details of the page come only with a request that asks for them.
+        ...(withPageInfo && pageId !== null ? { page_info: pageInfoOf(pageId) } : {}),
         ads: returned.map(withLinks),
         links: { self: address({}), next: nextCursor === null ? null : address({ cursor: nextCursor }) },
         response_metadata: {

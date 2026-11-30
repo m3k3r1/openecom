@@ -1,7 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FIXTURE_PAGE_ID, type FakeVexqo, rawCreative, rawCreatives } from '../../../test/fake-vexqo';
+import { FIXTURE_PAGE_ID, type FakeVexqo, rawCreative, rawCreatives, rawPageInfo } from '../../../test/fake-vexqo';
 import { DAY_MS, HOUR_MS, idOf, NORTH_PEAK, northPeak, startTracker, type TrackerTest } from '../../../test/tracker';
+import type { CompetitorResponse, CreativeListResponse } from '../../shared/types';
 import { competitor, creative, creativeLink, usageEntry, workspace } from '../db/schema';
 import { updateCompetitor } from './competitors';
 import { runRefresh } from './refresh';
@@ -235,6 +236,192 @@ describe('the first load of a competitor', () => {
     await tracker.refresh(competitorId);
 
     expect(tracker.competitor(competitorId).pageProfileUrl).toBe('https://www.facebook.com/north-peak/');
+  });
+});
+
+describe('what the library says about a creative', () => {
+  const [FIRST, SECOND, HISTORY] = ['880000000001', '880000000002', '880000000003'] as const;
+
+  async function listed(competitorId: string) {
+    const response = await tracker.send('GET', `/api/competitors/${competitorId}/creatives`);
+    expect(response.status).toBe(200);
+    const { creatives } = (await response.json()) as CreativeListResponse;
+    return new Map(creatives.map((one) => [one.libraryId, one]));
+  }
+
+  it('is kept when the creative is first stored: how many versions it has, its format and the countries it reached', async () => {
+    const competitorId = tracker.follow();
+    tracker.fake.setPage(NORTH_PEAK, {
+      live: [
+        rawCreative({ ...northPeak, id: FIRST, versions: 3, format: 'VIDEO', countries: ['DE', 'FR'] }),
+        rawCreative({ ...northPeak, id: SECOND, versions: null }),
+      ],
+      stopped: [rawCreative({ ...northPeak, id: HISTORY, active: false, versions: 2, format: 'DPA', countries: ['GB'] })],
+    });
+
+    await tracker.refresh(competitorId);
+
+    const stored = tracker.creatives(competitorId);
+    expect(stored.get(FIRST)).toMatchObject({ versionCount: 3, format: 'VIDEO', reachedCountries: ['DE', 'FR'] });
+    expect(stored.get(SECOND)).toMatchObject({ versionCount: null, format: 'IMAGE', reachedCountries: [] });
+    expect(stored.get(HISTORY)).toMatchObject({ state: 'stopped', versionCount: 2, format: 'DPA', reachedCountries: ['GB'] });
+    const answered = await listed(competitorId);
+    expect(answered.get(FIRST)).toMatchObject({ versionCount: 3, format: 'VIDEO', reachedCountries: ['DE', 'FR'] });
+    expect(answered.get(SECOND)).toMatchObject({ versionCount: null, format: 'IMAGE', reachedCountries: [] });
+    expect(answered.get(HISTORY)).toMatchObject({ versionCount: 2, format: 'DPA', reachedCountries: ['GB'] });
+  });
+
+  it('is taken over again at every later read of a creative that still runs, and costs no request more', async () => {
+    const competitorId = tracker.follow({ loadStoppedCreatives: false });
+    tracker.fake.setPage(NORTH_PEAK, {
+      live: [rawCreative({ ...northPeak, id: FIRST, versions: 3, format: 'VIDEO', countries: ['DE', 'FR'] })],
+    });
+    await tracker.refresh(competitorId);
+
+    tracker.fake.setPage(NORTH_PEAK, {
+      live: [rawCreative({ ...northPeak, id: FIRST, versions: 5, format: 'DCO', countries: ['DE', 'FR', 'NL'] })],
+    });
+    await tracker.refreshNextDay(competitorId);
+
+    expect(tracker.creatives(competitorId).get(FIRST)).toMatchObject({
+      versionCount: 5,
+      format: 'DCO',
+      reachedCountries: ['DE', 'FR', 'NL'],
+    });
+    expect((await listed(competitorId)).get(FIRST)).toMatchObject({
+      versionCount: 5,
+      format: 'DCO',
+      reachedCountries: ['DE', 'FR', 'NL'],
+    });
+    // One list read for each run, and nothing else.
+    expect(tracker.fake.requests.map((request) => request.route)).toEqual(['list', 'list']);
+  });
+
+  it('stays as it was for a creative that has stopped', async () => {
+    const competitorId = tracker.follow({ loadStoppedCreatives: false });
+    const kept = rawCreative({ ...northPeak, id: SECOND });
+    tracker.fake.setPage(NORTH_PEAK, {
+      live: [rawCreative({ ...northPeak, id: FIRST, versions: 3, format: 'VIDEO', countries: ['DE'] }), kept],
+    });
+    await tracker.refresh(competitorId);
+
+    tracker.fake.setPage(NORTH_PEAK, { live: [kept] });
+    await tracker.refreshNextDay(competitorId);
+
+    expect(tracker.creatives(competitorId).get(FIRST)).toMatchObject({
+      state: 'stopped',
+      versionCount: 3,
+      format: 'VIDEO',
+      reachedCountries: ['DE'],
+    });
+  });
+});
+
+describe('what the library says about the page of a competitor', () => {
+  const info = rawPageInfo({
+    pageId: NORTH_PEAK,
+    pageName: 'North Peak',
+    likes: 3_480_000,
+    verification: 'BLUE_VERIFIED',
+    category: 'Outdoor equipment store',
+    instagram: { username: 'north_peak_example', followers: 1_760_000, verified: true },
+    owner: 'North Peak Holdings Example',
+    about: 'Packs for long days out.',
+    createdAt: 1394611200,
+    nameChangedAt: [1500000000],
+    managedFrom: [
+      { country: 'United States', people: 12 },
+      { country: 'Canada', people: 3 },
+    ],
+    relatedPages: [{ pageId: '700100200560', pageName: 'North Peak UK', country: 'GB', countryName: 'United Kingdom' }],
+  });
+  const summary = {
+    likes: 3_480_000,
+    instagramName: 'north_peak_example',
+    instagramFollowers: 1_760_000,
+    pageVerified: true,
+    instagramVerified: true,
+    category: 'Outdoor equipment store',
+    confirmedOwner: 'North Peak Holdings Example',
+    createdAt: ms(1394611200),
+    nameChanges: 1,
+    managedFrom: [
+      { country: 'United States', people: 12 },
+      { country: 'Canada', people: 3 },
+    ],
+    about: 'Packs for long days out.',
+    relatedPages: [{ id: '700100200560', name: 'North Peak UK', country: 'GB' }],
+  };
+
+  async function detail(competitorId: string) {
+    const response = await tracker.send('GET', `/api/competitors/${competitorId}`);
+    expect(response.status).toBe(200);
+    return ((await response.json()) as CompetitorResponse).competitor;
+  }
+
+  it('is asked for with the first request of the live list alone: no later page, no list of stopped creatives and no product read carries it', async () => {
+    const competitorId = tracker.follow();
+    tracker.fake.setPage(NORTH_PEAK, {
+      live: rawCreatives(150, { ...northPeak, linkUrl: 'https://north-peak.example/pages/sale' }),
+      stopped: rawCreatives(2, { ...northPeak, firstId: 770000000001, active: false }),
+    });
+
+    const outcome = await tracker.refresh(competitorId);
+
+    expect(outcome.state).toBe('complete');
+    expect(
+      tracker.fake.requests.map((request) => [
+        request.route,
+        request.query.active_status,
+        'cursor' in request.query,
+        request.query.include_page_info,
+        request.status,
+      ]),
+    ).toEqual([
+      ['list', 'active', false, 'true', 200],
+      ['list', 'active', true, undefined, 200],
+      ['list', 'inactive', false, undefined, 200],
+    ]);
+    // The read costs what it cost without the details: 15 credits for 150 creatives and 1 for the 2 stopped.
+    expect(tracker.fake.creditsCharged).toBe(16);
+  });
+
+  it('is stored with the time it was read, and returned with the competitor', async () => {
+    const competitorId = tracker.follow({ loadStoppedCreatives: false });
+    tracker.fake.setPage(NORTH_PEAK, { live: rawCreatives(2, northPeak) });
+    tracker.fake.setPageInfo(NORTH_PEAK, info);
+    expect((await detail(competitorId)).pageDetails).toBeNull();
+
+    await tracker.refresh(competitorId);
+
+    expect(tracker.competitor(competitorId)).toMatchObject({ pageDetails: summary, pageDetailsReadAt: tracker.ranAt });
+    expect((await detail(competitorId)).pageDetails).toEqual({ ...summary, readAt: tracker.ranAt });
+  });
+
+  it('stays as it was stored when a later read brings none, and is replaced by a later read that brings it', async () => {
+    const competitorId = tracker.follow({ loadStoppedCreatives: false });
+    tracker.fake.setPage(NORTH_PEAK, { live: rawCreatives(2, northPeak) });
+    tracker.fake.setPageInfo(NORTH_PEAK, info);
+    await tracker.refresh(competitorId);
+    const firstRun = tracker.ranAt;
+
+    tracker.fake.setPageInfo(NORTH_PEAK, null);
+    const outcome = await tracker.refreshNextDay(competitorId);
+
+    // A read with no details is a complete read all the same.
+    expect(outcome.state).toBe('complete');
+    expect(tracker.listReads('live').at(-1)?.query.include_page_info).toBe('true');
+    expect(tracker.competitor(competitorId)).toMatchObject({ pageDetails: summary, pageDetailsReadAt: firstRun });
+    expect((await detail(competitorId)).pageDetails).toEqual({ ...summary, readAt: firstRun });
+
+    tracker.fake.setPageInfo(NORTH_PEAK, rawPageInfo({ pageId: NORTH_PEAK, likes: 3_490_000, instagram: null }));
+    await tracker.refreshNextDay(competitorId);
+
+    expect((await detail(competitorId)).pageDetails).toMatchObject({
+      likes: 3_490_000,
+      instagramName: null,
+      readAt: tracker.ranAt,
+    });
   });
 });
 

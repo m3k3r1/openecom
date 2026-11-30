@@ -7,6 +7,7 @@ import {
   INVALID_PRODUCT_URL_TEXT,
   rawCreative,
   rawCreatives,
+  rawPageInfo,
   rawProduct,
 } from '../../../test/fake-vexqo';
 import { createVexqoClient, type VexqoClientOptions } from './client';
@@ -257,6 +258,67 @@ describe('reading the creatives of a page', () => {
     expect(whole.complete).toBe(true);
   });
 
+  it('asks for the page details with the first request alone when told to, and with no request that has a cursor', async () => {
+    const { fake, client } = setup();
+    fake.setPage(PAGE, { live: rawCreatives(250) });
+    fake.setPageInfo(PAGE, rawPageInfo({ pageId: PAGE, likes: 5200, verification: 'BLUE_VERIFIED' }));
+
+    const result = await client.readPageCreatives({ pageId: PAGE, state: 'live', includePageDetails: true }, USER);
+
+    // The API turns the option down with a cursor, so a 422 here would show one that carried both.
+    expect(fake.requests.map((request) => request.status)).toEqual([200, 200, 200]);
+    expect(fake.requests.map((request) => request.query.include_page_info)).toEqual(['true', undefined, undefined]);
+    const [first, second] = fake.requests.map((request) => request.query);
+    const { include_page_info: _asked, ...firstWithoutIt } = first ?? {};
+    const { cursor: _cursor, ...secondWithoutCursor } = second ?? {};
+    expect(secondWithoutCursor).toEqual(firstWithoutIt);
+    for (const request of fake.requests) {
+      expect(Object.keys(request.query).filter((name) => !DOCUMENTED_LIST_PARAMETERS.includes(name))).toEqual([]);
+    }
+    expect(result.creatives).toHaveLength(250);
+    expect(result.complete).toBe(true);
+    expect(result.pageDetails).toMatchObject({ likes: 5200, pageVerified: true });
+    // The option costs nothing: 25 credits for 250 creatives.
+    expect(result.creditsUsed).toBe(25);
+  });
+
+  it('does not ask for the page details again when it starts a read over after an expired cursor', async () => {
+    const { fake, client } = setup();
+    fake.setPage(PAGE, { live: rawCreatives(250) });
+    fake.failNext('cursor_expired');
+
+    const result = await client.readPageCreatives({ pageId: PAGE, state: 'live', includePageDetails: true }, USER);
+
+    expect(fake.requests.map((request) => request.status)).toEqual([200, 410, 200, 200, 200]);
+    expect(fake.requests.map((request) => request.query.include_page_info)).toEqual([
+      'true',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(result.complete).toBe(true);
+    expect(result.pageDetails).not.toBeNull();
+  });
+
+  it('returns no page details for a read that did not ask for them, and for an answer that carries none', async () => {
+    const { fake, client } = setup();
+    fake.setPage(PAGE, { live: rawCreatives(3) });
+
+    const unasked = await client.readPageCreatives({ pageId: PAGE, state: 'live' }, USER);
+
+    expect(fake.requests[0]?.query).not.toHaveProperty('include_page_info');
+    expect(unasked.pageDetails).toBeNull();
+
+    fake.setPageInfo(PAGE, null);
+    const withNone = await client.readPageCreatives({ pageId: PAGE, state: 'live', includePageDetails: true }, USER);
+
+    expect(fake.requests[1]?.query.include_page_info).toBe('true');
+    expect(withNone.pageDetails).toBeNull();
+    expect(withNone.creatives).toHaveLength(3);
+    expect(withNone.complete).toBe(true);
+  });
+
   it('maps the fixture creatives: one file for each holder, and no template text', async () => {
     const { client } = setup();
 
@@ -327,7 +389,10 @@ describe('searching by keyword', () => {
       expect(names.filter((name) => !DOCUMENTED_LIST_PARAMETERS.includes(name))).toEqual([]);
       expect(names).not.toContain('include_products');
       expect(names).not.toContain('include_ad_details');
+      // The details are those of one page, and a search names none.
+      expect(names).not.toContain('include_page_info');
     }
+    expect(result.pageDetails).toBeNull();
   });
 
   it('returns an empty list for a search that finds nothing', async () => {
@@ -337,6 +402,7 @@ describe('searching by keyword', () => {
 
     expect(result).toEqual({
       creatives: [],
+      pageDetails: null,
       complete: true,
       pagingError: null,
       totalResults: 0,
@@ -375,6 +441,7 @@ describe('searching by keyword', () => {
     expect(withoutCursor).toEqual(fake.requests[0]?.query);
     for (const request of fake.requests) {
       expect(Object.keys(request.query).filter((name) => !DOCUMENTED_LIST_PARAMETERS.includes(name))).toEqual([]);
+      expect(request.query).not.toHaveProperty('include_page_info');
     }
   });
 

@@ -14,7 +14,7 @@ import { competitor, refreshRun, usageEntry } from '../db/schema';
 import type { VexqoClient } from '../vexqo/client';
 import { KeyRefusedError, OutOfCreditsError, VexqoError, type VexqoErrorKind } from '../vexqo/errors';
 import type { Actor, CreativeList, RequestContext } from '../vexqo/types';
-import { storeLiveRead, storeStoppedRead } from './creatives';
+import { reclassifyLinks, storeLiveRead, storeStoppedRead } from './creatives';
 import { storePendingMedia } from './media';
 import { checkProducts } from './products';
 import { resolveMissingCreatives } from './stops';
@@ -123,8 +123,10 @@ const liveCreatives: RefreshStage = {
   name: 'live_creatives',
   async run(context) {
     const { competitor: tracked, now, baseline } = context;
+    // This is the one read of a run that names the page and starts at the top
+    // of its list, so it also asks what the library says about the page.
     const read = await context.client.readPageCreatives(
-      { pageId: tracked.pageId, state: 'live', country: tracked.country },
+      { pageId: tracked.pageId, state: 'live', country: tracked.country, includePageDetails: true },
       context.request,
     );
     context.progress.liveReadComplete = read.complete;
@@ -240,6 +242,11 @@ export async function runRefresh(
   let failure: Failure | null = null;
   let stagesRan = false;
   try {
+    // Before any stage, so the products stage of this run works on links of
+    // the kind they have now. A link stored under an older rule, or before
+    // the store address changed, is put right here with no request.
+    writeTransaction(db, (tx) => reclassifyLinks(tx, tracked));
+
     const request: RequestContext = { workspaceId: tracked.workspaceId, competitorId, actor };
     const provided = deps.vexqo.clientFor(request);
     if (!provided.ok) {

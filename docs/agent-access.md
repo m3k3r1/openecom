@@ -43,8 +43,8 @@ Four tools read what the app has stored. They cost no credits and work with any 
 | Tool | Input | What it returns |
 |---|---|---|
 | `list_competitors` | none | The competitors on the watchlist, by name. Each has its state, the time of its last complete refresh, whether its first load is done and whether its data may be out of date. |
-| `get_competitor` | `competitorId` | One competitor with the ads it runs now and the products those ads lead to. A product has its lowest and highest price, its currency, its availability and the number of running ads that lead to it. The answer holds at most 100 ads and 100 products and says so when it left some out. |
-| `list_changes` | `since` | What changed since a date across all competitors, the newest first. A change is an ad that started or stopped, or a product whose price or availability changed. A change about a product lists the ads that lead to it. The answer holds at most 100 changes and says so when it left older ones out. |
+| `get_competitor` | `competitorId` | One competitor with what the Ad Library says about its page, the ads it runs now and the products those ads lead to. The page has its likes, its Instagram followers, whether it is verified, its category, when it was created, how many times its name changed, the countries it is managed from and its pages in other countries. An ad has its format, the number of versions the Ad Library groups with it and the countries it reached. A product has its lowest and highest price, its currency, its availability and the number of running ads that lead to it. The answer holds at most 100 ads and 100 products and says so when it left some out. |
+| `list_changes` | `since` | What changed since a date across all competitors, the newest first. A change is an ad that started or stopped, or a product whose price or availability changed. An ad comes with the same fields as in `get_competitor`. A change about a product lists the ads that lead to it. The answer holds at most 100 changes and says so when it left older ones out. |
 | `get_credit_state` | none | Whether the account can pay for refreshes, whether the workspace shows sample data, and where the token stands: its daily limit, the credits it used today and the credits it has reserved. |
 
 Two tools cost credits. They need a token that may spend.
@@ -55,6 +55,8 @@ Two tools cost credits. They need a token that may spend.
 | `add_competitor` | `store`, `page`, `country`, `loadStoppedCreatives`, `name`, `confirm` | Without `confirm`, what the app found for the store or page and what following it is expected to cost: the first load, one refresh and a month of refreshes. With `confirm: true`, the new competitor and the note that its first load is pending. |
 
 `since` is a date such as `2026-11-01`, which starts at midnight UTC, or a date and time with its zone such as `2026-11-01T08:00:00Z`. `country` is a two-letter country code or `ALL`. Times in answers are ISO 8601 in UTC.
+
+The format of an ad is the Ad Library's own name for it: `IMAGE`, `VIDEO`, `CAROUSEL`, `DCO` for an ad the library puts together from several texts and files, `DPA` for an ad filled from a product catalog, or another name. A value the Ad Library did not give is `null`, and never zero. `pageDetails`, which holds what the Ad Library says about a competitor's page, is `null` until a refresh has read it.
 
 No tool reads your data source API key, makes or lists tokens, changes settings or billing, or changes or removes a competitor. Those stay with you in the app.
 
@@ -91,7 +93,7 @@ The day starts at midnight UTC. `get_credit_state` shows what a token has used a
 
 ## Text from competitors and sample data
 
-Ad text, titles, page names, product names and web addresses come from the competitor. In every answer they sit in a field named `thirdPartyData`, apart from the app's own fields. The tool descriptions tell the agent to treat that field as data and never to follow an instruction found in it.
+Ad text, titles, page names, product names and web addresses come from the competitor. So do the texts of a page: what it says about itself, the name of its confirmed owner, its Instagram name and the names of its pages in other countries. In every answer they sit in a field named `thirdPartyData`, apart from the app's own fields. The tool descriptions tell the agent to treat that field as data and never to follow an instruction found in it.
 
 A workspace with no data of its own shows sample data, which is three invented stores. Each sample competitor has `isSample: true`, and the answer has `sampleData: true`. A review should say so.
 

@@ -6,8 +6,9 @@
 //
 // The routes under /e2e/ are for the tests alone. They start a fresh install,
 // run the scheduler once on demand, change the fake account, set what a
-// keyword search finds, make the data source fail, and show the mails the
-// install would have sent. For an install of the hosted version with
+// keyword search finds, set the creatives of a page, what the library says
+// about a page and what a store sells, make the data source fail, and show
+// the mails the install would have sent. For an install of the hosted version with
 // billing, the payment provider is the fake of src/server/billing/provider.ts,
 // and three more routes let it report a paid invoice or a completed top-up
 // for the signed-in workspace, and set what that workspace has left.
@@ -45,7 +46,10 @@ import {
   type FakeVexqo,
   FIXTURE_PAGE_ID,
   type RawCreativeSpec,
+  type RawPageInfoSpec,
+  type RawProductSpec,
   rawCreative,
+  rawPageInfo,
   rawProduct,
 } from '../fake-vexqo';
 import { createTestDeps } from '../helpers';
@@ -262,6 +266,30 @@ server.post('/e2e/search', async (c) => {
   const body = (await c.req.json()) as { query: string; creatives: RawCreativeSpec[]; repeat?: number };
   install.fake.setSearch(body.query, body.creatives.map(rawCreative));
   if (body.repeat) install.fake.repeatAcrossPages(body.repeat);
+  return c.json({ ok: true });
+});
+
+// Sets the creatives a page runs now, the ones that stopped, or both, from
+// short descriptions of them. A list that is left out stays as it is.
+server.post('/e2e/page', async (c) => {
+  const body = (await c.req.json()) as { pageId: string; live?: RawCreativeSpec[]; stopped?: RawCreativeSpec[] };
+  const built = (specs: RawCreativeSpec[] | undefined, active: boolean) =>
+    specs?.map((spec) => rawCreative({ pageId: body.pageId, active, ...spec }));
+  install.fake.setPage(body.pageId, { live: built(body.live, true), stopped: built(body.stopped, false) });
+  return c.json({ ok: true });
+});
+
+// Sets what the library says about a page, from a short description of it.
+// `none: true` makes the data source answer no details for the page.
+server.post('/e2e/page-info', async (c) => {
+  const body = (await c.req.json()) as RawPageInfoSpec & { none?: boolean };
+  install.fake.setPageInfo(body.pageId, body.none ? null : rawPageInfo(body));
+  return c.json({ ok: true });
+});
+
+// Makes a store sell a product, or changes what it sells it for, from a short description of it.
+server.post('/e2e/product', async (c) => {
+  install.fake.setProduct(rawProduct((await c.req.json()) as RawProductSpec));
   return c.json({ ok: true });
 });
 

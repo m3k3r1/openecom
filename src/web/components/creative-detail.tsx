@@ -2,9 +2,19 @@
 // text, its dates and where it leads. A stopped ad opens here too, so what it
 // showed and said stays readable after it is gone from the library.
 
+import { ExternalLink } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { CreativeSummary } from '../../shared/types';
-import { formatDate, formatDateTime, formatSpan, sentenceCase } from '../lib/format';
+import { countryName } from '../lib/countries';
+import {
+  creativeFormatName,
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  formatSpan,
+  libraryAddress,
+  sentenceCase,
+} from '../lib/format';
 import { CreativeLinks, CreativeMedia, CreativeStateBadge, creativeName } from './creative-card';
 import { Badge } from './ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
@@ -103,8 +113,25 @@ function Details({ creative, now }: { creative: CreativeSummary; now: number }) 
               </Fact>
             ) : null}
             <Fact label="Last seen running">{formatDateTime(creative.lastSeenAt)}</Fact>
+            {/* The library groups ads that show the same thing. One ad alone is no group worth a line. */}
+            {creative.versionCount !== null && creative.versionCount > 1 ? (
+              <Fact label="Versions">{formatNumber(creative.versionCount)}</Fact>
+            ) : null}
+            {creative.format ? <Fact label="Format">{creativeFormatName(creative.format)}</Fact> : null}
+            {creative.reachedCountries.length > 0 ? (
+              <Fact label="Shown in">{creative.reachedCountries.map(countryName).join(', ')}</Fact>
+            ) : null}
             <Fact label="Ad Library ID">
               <span className="font-mono text-xs break-all">{creative.libraryId}</span>
+              <a
+                href={libraryAddress(creative.libraryId)}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="mt-0.5 flex items-center justify-end gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+              >
+                View in the Ad Library
+                <ExternalLink className="size-3 shrink-0" aria-hidden />
+              </a>
             </Fact>
           </dl>
 

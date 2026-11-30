@@ -17,7 +17,7 @@ import type {
 } from '../../shared/types';
 import { type Database, writeTransaction } from '../db/client';
 import { competitor, creative, refreshRun, timelineEvent } from '../db/schema';
-import { creativeSummaries } from './creatives';
+import { creativeSummaries, reclassifyLinks } from './creatives';
 import { normaliseStoreAddress } from './matching';
 import { deleteMediaFiles, forgetUnusedMedia, mediaHashesOf } from './media';
 import { stillRunning } from './queries';
@@ -155,6 +155,8 @@ function toDetail(db: Database, row: CompetitorRow, now: number): CompetitorDeta
     storePlatform: row.storePlatform,
     // Product data is read from Shopify stores only.
     missingProductData: row.storePlatform === 'not_shopify' ? 'store_not_shopify' : null,
+    pageDetails:
+      row.pageDetails && row.pageDetailsReadAt !== null ? { ...row.pageDetails, readAt: row.pageDetailsReadAt } : null,
   };
 }
 
@@ -353,6 +355,11 @@ export interface CompetitorChanges {
  * active competitor: that run records what the new country shows as the
  * baseline, and what it no longer shows as stopped, with no event for a digest.
  *
+ * A new store address re-classes the stored links of the competitor's
+ * creatives in the same transaction, because what is a product page of the
+ * store follows from that address. A link that became a product link gets
+ * its product from the next refresh.
+ *
  * A page can be added and not swapped: the history of a competitor is the
  * history of its page, and a refresh would read every creative of the old
  * page as stopped. Throws `PAGE_ALREADY_SET` for that, and `ALREADY_TRACKED`
@@ -428,7 +435,9 @@ export function updateCompetitor(
       .where(and(eq(competitor.workspaceId, workspaceId), eq(competitor.id, id)))
       .returning()
       .get();
-    return updated ? toDetail(tx, updated, now) : null;
+    if (!updated) return null;
+    if (updated.storeDomain !== row.storeDomain) reclassifyLinks(tx, updated);
+    return toDetail(tx, updated, now);
   });
 }
 

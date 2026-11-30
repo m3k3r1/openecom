@@ -7,7 +7,7 @@ import { ExternalLink, ImageOff, Play, ShoppingBag, VideoOff } from 'lucide-reac
 import { useState } from 'react';
 import type { CreativeLink, CreativeMediaItem, CreativeSummary, ProductState, ProductSummary } from '../../shared/types';
 import { cn } from '../lib/cn';
-import { formatDate, formatPrice, formatSpan, hostOf, productLabel, safeHref } from '../lib/format';
+import { countOf, formatDate, formatPrice, formatSpan, hostOf, productLabel, safeHref } from '../lib/format';
 import { Badge, type BadgeVariant } from './ui/badge';
 
 /** What a creative is called where it needs a name: its title, or the start of its text. */
@@ -267,7 +267,12 @@ export function CreativeCard({
           <CreativeStateBadge creative={creative} />
         </div>
         {creative.text ? <p className="line-clamp-3 text-muted-foreground">{creative.text}</p> : null}
-        <p className="text-xs text-muted-foreground">{runSummary(creative, now)}</p>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="text-xs text-muted-foreground">{runSummary(creative, now)}</p>
+          {creative.versionCount !== null && creative.versionCount > 1 ? (
+            <Badge variant="outline">{countOf(creative.versionCount, 'version')}</Badge>
+          ) : null}
+        </div>
         <CreativeLinks creative={creative} className="mt-auto border-t border-border pt-2" />
       </div>
     </article>

@@ -293,6 +293,9 @@ describe('loading more results', () => {
 
     // The follow-up goes to the data source with the cursor and the same search.
     expect(listReads()[1]?.query).toMatchObject({ q: KEYWORD, country: 'ALL', limit: '30', cursor: first.nextCursor });
+    // A search names no page, so none of its requests asks for the details of one.
+    expect(listReads()).toHaveLength(3);
+    for (const request of listReads()) expect(request.query).not.toHaveProperty('include_page_info');
   });
 
   it('gives no cursor when the 30 creatives are all there is', async () => {

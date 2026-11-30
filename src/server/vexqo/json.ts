@@ -30,6 +30,16 @@ export function count(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
+/** A time the data source gives in seconds since 1970, in the milliseconds the app keeps. */
+export function milliseconds(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.round(value * 1000) : null;
+}
+
+/** A two-letter country code, in upper case. Null for anything else, a country's name included. */
+export function countryCode(value: unknown): string | null {
+  return typeof value === 'string' && /^[A-Za-z]{2}$/.test(value) ? value.toUpperCase() : null;
+}
+
 /** An id as text. The data source writes some ids as text and some as numbers. */
 export function idText(value: unknown): string | null {
   if (typeof value === 'number' && Number.isSafeInteger(value)) return String(value);

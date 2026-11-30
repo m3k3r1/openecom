@@ -16,13 +16,18 @@ import type {
   TimelineResponse,
   TrackedProduct,
 } from '../../shared/types';
-import { priceObservation, product, timelineEvent } from '../db/schema';
+import { creative, creativeLink, priceObservation, product, timelineEvent } from '../db/schema';
 import { updateCompetitor } from './competitors';
+import { reclassifyLinks } from './creatives';
 import { runRefresh } from './refresh';
 
 const STORE = 'https://north-peak.example';
 const PACK = `${STORE}/products/pack`;
 const BOTTLE = `${STORE}/products/bottle`;
+
+// The store's internal Shopify address, and a product page of another store.
+const INTERNAL_PACK = 'https://north-peak-store.myshopify.com/products/pack';
+const OUTLET_STOVE = 'https://gear-outlet.example/products/stove';
 
 const [FIRST, SECOND, THIRD] = ['880000000001', '880000000002', '880000000003'] as const;
 
@@ -89,6 +94,22 @@ function productAt(url: string) {
   const found = products().find((row) => row.url === url);
   if (!found) throw new Error(`No product at ${url}`);
   return found;
+}
+
+/** The stored links of the competitor's creatives, by the library id of the creative. */
+function storedLinks() {
+  return tracker.deps.db
+    .select({
+      libraryId: creative.libraryId,
+      url: creativeLink.destinationUrl,
+      kind: creativeLink.kind,
+      productId: creativeLink.productId,
+    })
+    .from(creativeLink)
+    .innerJoin(creative, eq(creative.id, creativeLink.creativeId))
+    .where(eq(creative.competitorId, competitorId))
+    .orderBy(asc(creative.libraryId), asc(creativeLink.position))
+    .all();
 }
 
 /** What the checks of one product recorded, oldest first. */
@@ -222,6 +243,200 @@ describe('the products a refresh tracks', () => {
     expect(productReads()).toEqual([PACK, PACK]);
     expect(products()).toHaveLength(1);
     expect(productAt(PACK).lastObservedAt).toBe(tracker.ranAt);
+  });
+});
+
+describe("a product page on a store's internal Shopify address", () => {
+  it('is a product of a competitor whose store is on another domain: it is read at that address and listed with its price', async () => {
+    sell(INTERNAL_PACK, '60.00', { compareAtPrice: '75.00' });
+    setLive([linking(FIRST, `${INTERNAL_PACK}?variant=44000000000901&utm_source=facebook`), linking(SECOND, OUTLET_STOVE)]);
+
+    await tracker.refresh(competitorId);
+
+    expect(tracker.competitor(competitorId).storeDomain).toBe('north-peak.example');
+    expect(storedLinks()).toEqual([
+      {
+        libraryId: FIRST,
+        url: `${INTERNAL_PACK}?variant=44000000000901`,
+        kind: 'product',
+        productId: productAt(INTERNAL_PACK).id,
+      },
+      // A product page of any other domain stays another store's, and nothing is read for it.
+      { libraryId: SECOND, url: OUTLET_STOVE, kind: 'other_store', productId: null },
+    ]);
+    expect(productReads()).toEqual([INTERNAL_PACK]);
+    expect(products()).toMatchObject([
+      { url: INTERNAL_PACK, storeDomain: 'north-peak-store.myshopify.com', handle: 'pack' },
+    ]);
+    expect(await listedProducts()).toMatchObject([
+      {
+        url: INTERNAL_PACK,
+        name: 'Product pack',
+        currency: 'USD',
+        lowestPrice: '60.00',
+        compareAtPrice: '75.00',
+        state: 'available',
+        liveCreatives: 1,
+      },
+    ]);
+    expect((await creatives()).get(FIRST)?.links[0]?.product).toMatchObject({ url: INTERNAL_PACK, lowestPrice: '60.00' });
+    expect((await creatives()).get(SECOND)?.links).toEqual([{ url: OUTLET_STOVE, kind: 'other_store', product: null }]);
+    // The store answered with a product, so it is known to be on Shopify.
+    expect((await detail()).storePlatform).toBe('shopify');
+  });
+
+  it('is a product of a competitor that has no store', async () => {
+    const withNoStore = tracker.follow({ pageId: '700100200556', pageName: 'North Peak Outlet', store: undefined });
+    sell(INTERNAL_PACK, '60.00');
+    tracker.fake.setPage('700100200556', {
+      live: [rawCreative({ pageId: '700100200556', pageName: 'North Peak Outlet', id: FIRST, linkUrl: INTERNAL_PACK })],
+    });
+
+    await tracker.refresh(withNoStore);
+
+    expect(tracker.competitor(withNoStore).storeDomain).toBeNull();
+    expect(productReads()).toEqual([INTERNAL_PACK]);
+    const response = await tracker.send('GET', `/api/competitors/${withNoStore}/products`);
+    expect(((await response.json()) as ProductListResponse).products).toMatchObject([
+      { url: INTERNAL_PACK, lowestPrice: '60.00', liveCreatives: 1 },
+    ]);
+  });
+});
+
+describe('the stored links of a competitor', () => {
+  it('are re-classed at once when the store address changes, and a link that is no product link any more loses its product', async () => {
+    sell(PACK, '60.00');
+    sell(OUTLET_STOVE, '35.00');
+    setLive([linking(FIRST, PACK), linking(SECOND, OUTLET_STOVE), linking(THIRD, `${STORE}/collections/autumn`)]);
+    await tracker.refresh(competitorId);
+    const pack = productAt(PACK).id;
+    expect(storedLinks().map((link) => [link.libraryId, link.kind, link.productId])).toEqual([
+      [FIRST, 'product', pack],
+      [SECOND, 'other_store', null],
+      [THIRD, 'not_product', null],
+    ]);
+    const requestsBefore = tracker.fake.requests.length;
+
+    const changed = await tracker.send('PATCH', `/api/competitors/${competitorId}`, { store: 'gear-outlet.example' });
+
+    expect(changed.status).toBe(200);
+    expect(storedLinks().map((link) => [link.libraryId, link.kind, link.productId])).toEqual([
+      [FIRST, 'other_store', null],
+      [SECOND, 'product', null],
+      [THIRD, 'other_store', null],
+    ]);
+    const listed = await creatives();
+    expect(listed.get(FIRST)?.links).toEqual([{ url: PACK, kind: 'other_store', product: null }]);
+    expect(listed.get(SECOND)?.links).toEqual([{ url: OUTLET_STOVE, kind: 'product', product: null }]);
+    // Changing the address asks the data source nothing.
+    expect(tracker.fake.requests).toHaveLength(requestsBefore);
+
+    // The next refresh reads the product of the link that became a product link, and no other.
+    await tracker.refreshNextDay(competitorId);
+
+    expect(productReads()).toEqual([PACK, OUTLET_STOVE]);
+    expect((await creatives()).get(SECOND)?.links[0]?.product).toMatchObject({
+      url: OUTLET_STOVE,
+      lowestPrice: '35.00',
+      state: 'available',
+    });
+    // The pack keeps what the last check found, with no running creative that leads to it.
+    expect(await listedProducts()).toMatchObject([
+      { url: OUTLET_STOVE, lowestPrice: '35.00', liveCreatives: 1 },
+      { url: PACK, lowestPrice: '60.00', liveCreatives: 0 },
+    ]);
+  });
+
+  it('stay as they are when a change of the competitor leaves the store address as it was', async () => {
+    sell(PACK, '60.00');
+    setLive([linking(FIRST, PACK)]);
+    await tracker.refresh(competitorId);
+    const before = storedLinks();
+
+    await tracker.send('PATCH', `/api/competitors/${competitorId}`, { name: 'North Peak Outdoor', store: 'www.north-peak.example' });
+
+    expect(storedLinks()).toEqual(before);
+  });
+
+  it('are re-classed by a refresh when they were stored with a wrong kind, and the same run reads their products', async () => {
+    sell(PACK, '60.00');
+    sell(INTERNAL_PACK, '45.00');
+    setLive([linking(FIRST, PACK), linking(SECOND, INTERNAL_PACK), linking(THIRD, OUTLET_STOVE)]);
+    await tracker.refresh(competitorId);
+    // What an older rule and an older store address left behind: every link
+    // of the store as another store's with no product, and a link to another
+    // store as a product link with a product.
+    const { db } = tracker.deps;
+    const outlet = db
+      .insert(product)
+      .values({
+        competitorId,
+        workspaceId: tracker.user.workspaceId,
+        url: OUTLET_STOVE,
+        storeDomain: 'gear-outlet.example',
+        handle: 'stove',
+      })
+      .returning({ id: product.id })
+      .get();
+    db.update(creativeLink).set({ kind: 'other_store', productId: null }).run();
+    db.update(creativeLink)
+      .set({ kind: 'product', productId: outlet.id })
+      .where(eq(creativeLink.destinationUrl, OUTLET_STOVE))
+      .run();
+    db.delete(product).where(eq(product.url, PACK)).run();
+    db.delete(product).where(eq(product.url, INTERNAL_PACK)).run();
+    expect(storedLinks().map((link) => [link.libraryId, link.kind, link.productId])).toEqual([
+      [FIRST, 'other_store', null],
+      [SECOND, 'other_store', null],
+      [THIRD, 'product', outlet.id],
+    ]);
+
+    const outcome = await tracker.refreshNextDay(competitorId);
+
+    expect(outcome.state).toBe('complete');
+    expect(storedLinks().map((link) => [link.libraryId, link.kind, link.productId])).toEqual([
+      [FIRST, 'product', productAt(PACK).id],
+      [SECOND, 'product', productAt(INTERNAL_PACK).id],
+      [THIRD, 'other_store', null],
+    ]);
+    // The first load read the two products of the store, and this run read them again. The outlet's is never read.
+    expect(productReads()).toEqual([INTERNAL_PACK, PACK, INTERNAL_PACK, PACK]);
+    expect(await listedProducts()).toMatchObject([
+      { url: INTERNAL_PACK, lowestPrice: '45.00', state: 'available', lastObservedAt: tracker.ranAt, liveCreatives: 1 },
+      { url: PACK, lowestPrice: '60.00', state: 'available', lastObservedAt: tracker.ranAt, liveCreatives: 1 },
+      { url: OUTLET_STOVE, lowestPrice: null, state: 'unknown', liveCreatives: 0 },
+    ]);
+  });
+
+  it('are re-classed also by a run that the data source turns down at its first request', async () => {
+    setLive([linking(FIRST, INTERNAL_PACK)]);
+    await tracker.refresh(competitorId);
+    tracker.deps.db.update(creativeLink).set({ kind: 'other_store', productId: null }).run();
+    tracker.fake.failNext('source_failed');
+
+    const outcome = await tracker.refreshNextDay(competitorId);
+
+    expect(outcome.state).toBe('failed');
+    expect(storedLinks().map((link) => link.kind)).toEqual(['product']);
+  });
+
+  it('are written only where the kind differs: a second pass changes nothing', async () => {
+    sell(PACK, '60.00');
+    setLive([linking(FIRST, PACK), linking(SECOND, INTERNAL_PACK), linking(THIRD, OUTLET_STOVE)]);
+    await tracker.refresh(competitorId);
+    const { db } = tracker.deps;
+    const row = tracker.competitor(competitorId);
+    db.update(creativeLink).set({ kind: 'other_store' }).where(eq(creativeLink.destinationUrl, INTERNAL_PACK)).run();
+    const before = storedLinks();
+
+    expect(reclassifyLinks(db, row)).toBe(1);
+    expect(reclassifyLinks(db, row)).toBe(0);
+
+    // The link that was right keeps its product.
+    expect(storedLinks()).toEqual(
+      before.map((link) => (link.url === INTERNAL_PACK ? { ...link, kind: 'product' } : link)),
+    );
+    expect(storedLinks().find((link) => link.url === PACK)?.productId).toBe(productAt(PACK).id);
   });
 });
 

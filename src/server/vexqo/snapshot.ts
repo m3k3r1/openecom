@@ -5,7 +5,17 @@
 // destinations for a creative, so this flattens the two levels.
 
 import { VexqoError } from './errors';
-import { type Fields, fields, flag, idText, listOfFields, listOfText } from './json';
+import {
+  count,
+  countryCode,
+  type Fields,
+  fields,
+  flag,
+  idText,
+  listOfFields,
+  listOfText,
+  milliseconds,
+} from './json';
 import type { Creative, CreativeMedia } from './types';
 
 // A catalog creative carries placeholders such as `{{product.name}}` where the
@@ -48,9 +58,24 @@ function mediaOf(holder: Fields): CreativeMedia[] {
   return media;
 }
 
-/** The library gives a time in seconds. The app keeps milliseconds. */
-function milliseconds(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.round(value * 1000) : null;
+// The library names a format in capitals, such as `IMAGE` or `DCO`. The app
+// shows a format and hands it to an agent as a fact of its own, so a value of
+// any other form is not kept.
+const FORMAT_NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+
+/** How many creatives the library groups with this one. It counts from 1, so anything else is not known. */
+function versionCountOf(value: unknown): number | null {
+  const counted = count(value);
+  return counted !== null && counted >= 1 ? counted : null;
+}
+
+function formatOf(value: unknown): string | null {
+  return typeof value === 'string' && FORMAT_NAME.test(value) ? value : null;
+}
+
+/** The country codes of a list, each once. An entry that is no two-letter code is left out. */
+function countryCodes(value: unknown): string[] {
+  return [...new Set(listOfText(value).flatMap((entry) => countryCode(entry) ?? []))];
 }
 
 /**
@@ -94,6 +119,9 @@ export function mapCreative(raw: unknown): Creative {
     startedAt: milliseconds(record.start_date),
     endedAt: milliseconds(record.end_date),
     platforms: listOfText(record.publisher_platform),
+    versionCount: versionCountOf(record.collation_count),
+    format: formatOf(snapshot.display_format),
+    reachedCountries: countryCodes(record.targeted_or_reached_countries),
     text: firstUsable(textHolders, (holder) => bodyText(holder.body)),
     title: firstUsable(textHolders, (holder) => usable(holder.title)),
     description: firstUsable(textHolders, (holder) => usable(holder.link_description)),

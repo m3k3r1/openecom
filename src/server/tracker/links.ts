@@ -77,17 +77,29 @@ export function normaliseDestination(address: string): string | null {
   return url.toString();
 }
 
+// Every store on Shopify also answers at an address of this form, whatever
+// domain of its own it has, and some stores link their creatives to it.
+const SHOPIFY_INTERNAL_SUFFIX = '.myshopify.com';
+
 /**
  * Says what a normalised destination is: a page on another store when its
  * domain is not the competitor's, a product page, or another kind of page.
  * A competitor with no store has no other store to tell apart. A subdomain of
  * the store counts as the store.
+ *
+ * A product page on a store's internal Shopify address is a product of the
+ * competitor whose creative leads there, whatever the competitor's own store
+ * address is. No request names the internal address of a store, so the
+ * creative that carries the link is what ties the two. Any other page on such
+ * an address is classed by the store address like every other page.
  */
 export function classifyDestination(url: string, storeDomain: string | null): LinkKind {
   const { hostname, pathname } = new URL(url);
   const domain = domainOfHost(hostname);
+  const isProductPage = PRODUCT_PATH.test(pathname);
+  if (isProductPage && domain.endsWith(SHOPIFY_INTERNAL_SUFFIX)) return 'product';
   if (storeDomain !== null && domain !== storeDomain && !domain.endsWith(`.${storeDomain}`)) return 'other_store';
-  return PRODUCT_PATH.test(pathname) ? 'product' : 'not_product';
+  return isProductPage ? 'product' : 'not_product';
 }
 
 /** A product of a store, named by its address. */

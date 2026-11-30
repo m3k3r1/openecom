@@ -21,6 +21,7 @@ const dateTimeFormat = new Intl.DateTimeFormat(undefined, {
   minute: '2-digit',
 });
 const numberFormat = new Intl.NumberFormat();
+const compactFormat = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const relativeFormat = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
 
 /** The day a moment falls on in the browser's time zone, as `YYYY-MM-DD`. Two moments of one day give the same key. */
@@ -83,6 +84,11 @@ export function formatSpan(from: number, to: number): string {
 
 export function formatNumber(value: number): string {
   return numberFormat.format(value);
+}
+
+/** A large number in short form, such as "3.5M" or "18.4K". A number below a thousand is written out. */
+export function formatCompact(value: number): string {
+  return compactFormat.format(value);
 }
 
 /** A number of credits, such as "1,240 credits". */
@@ -185,6 +191,39 @@ export function hostOf(address: string): string {
 /** The text with its first letter as a capital. */
 export function sentenceCase(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// The formats of Meta's library that have a plain name. `DCO` is an ad the
+// library puts together from several texts and files, and `DPA` is one filled
+// from a product catalog.
+const FORMAT_NAMES: Record<string, string> = {
+  IMAGE: 'Image',
+  VIDEO: 'Video',
+  CAROUSEL: 'Carousel',
+  DCO: 'Dynamic',
+  DPA: 'Catalog',
+};
+
+/** The format of an ad in plain words. A format with no plain name is the library's own name in sentence case. */
+export function creativeFormatName(format: string): string {
+  return FORMAT_NAMES[format.toUpperCase()] ?? sentenceCase(format.toLowerCase().replace(/_/g, ' '));
+}
+
+/** The address of an ad in Meta's Ad Library, from the id the library gives it. */
+export function libraryAddress(libraryId: string): string {
+  return `https://www.facebook.com/ads/library/?id=${encodeURIComponent(libraryId)}`;
+}
+
+// What Instagram takes for the name of an account.
+const INSTAGRAM_NAME = /^[A-Za-z0-9._]{1,30}$/;
+
+/**
+ * The address of an Instagram profile, from the name of its account. The
+ * name was written by a third party, so the address is built only from a
+ * name Instagram could have given, and is null for any other text.
+ */
+export function instagramProfileAddress(name: string): string | null {
+  return INSTAGRAM_NAME.test(name) ? `https://www.instagram.com/${name}/` : null;
 }
 
 /** What a page is called: its name, or "Page" with its ID when the name is not known. */

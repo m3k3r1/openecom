@@ -10,7 +10,9 @@ The picture shows the built-in sample data. The three stores are invented.
 
 - You add a competitor by its store address, its Facebook page, or both. From one of the two, the app proposes the other where it can find it, and you confirm it.
 - It reads each competitor's Meta ads on a schedule, once a day unless you change it, and keeps a dated timeline of the ads that started and stopped. A stopped ad stays viewable with its image or video and its text.
-- For an ad that links to a product on a Shopify store, it tracks the product's price and availability. Each change goes on the same timeline, next to the ads.
+- For each ad it shows the format, how many versions of the ad run and the countries it was shown in where the Ad Library says so, with a link to the ad in the Ad Library.
+- For each competitor it shows what the Ad Library says about the advertiser's page: its likes, its Instagram account and followers, whether it is verified, its category, its confirmed owner, when it was created and which countries it is managed from.
+- For an ad that links to a product on a Shopify store, it tracks the product's price and availability. Each change goes on the same timeline, next to the ads. A product link to the store's internal Shopify address, which ends in `.myshopify.com`, counts as a product of the store.
 - It sends a digest of what changed, daily or weekly, by email or to Slack.
 - A keyword search finds the advertisers behind matching ads and lists each one's longest-running ads first. You add one to the watchlist from the results.
 - An MCP endpoint and an agent skill let an AI agent read the history and write a review of it.
@@ -31,6 +33,8 @@ The app is free. A self-hosted install costs you the Vexqo credits that your key
 | An ad that left the list, to confirm that it stopped | 2 for each ad |
 | A keyword search, for every 30 ads it lists | 3 at most |
 | The lookup before you add a competitor | 7 at most |
+
+What the Ad Library says about an ad and about the advertiser's page comes with the read of the ads and costs nothing more.
 
 A competitor with sixty live ads and fifteen products costs 36 credits a refresh. That is 6 credits for the ads and 30 for the products. At one refresh a day it comes to 1,080 credits in 30 days. Confirmed stops come on top of that. When you add a competitor, the app can also load its stopped ads, at 1 credit for every 10.
 

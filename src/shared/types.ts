@@ -11,6 +11,57 @@ export interface PageSummary {
   profileUrl: string | null;
 }
 
+/** A page of the same brand that runs its creatives in another country, as Meta's library lists it. */
+export interface RelatedPage {
+  /** The id of the page in Meta's library, in digits. */
+  id: string;
+  /** Written by the party behind the page. Show it as plain text. */
+  name: string | null;
+  /** The country the page is for: a two-letter code where the library gave one, or else its name. */
+  country: string | null;
+}
+
+/**
+ * What Meta's library says about the page behind a competitor's creatives,
+ * as a refresh last read it. A value the library did not give is null, and
+ * never zero.
+ *
+ * `instagramName`, `confirmedOwner`, `about` and the name of a related page
+ * are the words of the party behind the page. Show them as plain text, and
+ * build no link from them, except the address of the Instagram profile from a
+ * name that matches `^[A-Za-z0-9._]{1,30}$`.
+ */
+export interface PageDetails {
+  /** How many people like the page. */
+  likes: number | null;
+  /** The name of the page's Instagram account, with no `@`. Null for a page with none. */
+  instagramName: string | null;
+  instagramFollowers: number | null;
+  /** Whether Meta marks the page as verified. */
+  pageVerified: boolean | null;
+  instagramVerified: boolean | null;
+  /** The category the page is listed under, such as "Clothing store". */
+  category: string | null;
+  /** The name of the business that Meta confirmed as the owner of the page. */
+  confirmedOwner: string | null;
+  /** When the page was created, in milliseconds since 1970. */
+  createdAt: number | null;
+  /** How many times the name of the page changed. */
+  nameChanges: number | null;
+  /**
+   * The countries the people who manage the page are in, with the number of
+   * people in each, in the order the library gives them. A country is a
+   * two-letter code or a name, as the library wrote it.
+   */
+  managedFrom: { country: string; people: number }[];
+  /** What the page says about itself. */
+  about: string | null;
+  /** The pages of the same brand in other countries. */
+  relatedPages: RelatedPage[];
+  /** When a refresh read all of this, in milliseconds since 1970. */
+  readAt: number;
+}
+
 /**
  * `needs_page` is a competitor saved by its store address alone, because no
  * page was found for it. It is never refreshed until a page is added.
@@ -108,6 +159,8 @@ export interface CompetitorDetail extends CompetitorSummary {
   storePlatform: 'unknown' | 'shopify' | 'not_shopify';
   /** Why no product data is read for the competitor. Null while it is read. */
   missingProductData: MissingProductDataReason | null;
+  /** What Meta's library says about the competitor's page. Null until a refresh has read it. */
+  pageDetails: PageDetails | null;
 }
 
 /** What following a competitor is expected to cost, in credits. */
@@ -166,7 +219,9 @@ export interface CompetitorPreviewResponse {
 
 /**
  * What an address a creative leads to is: a product page of the competitor's
- * store, another page of that store, or a page on another domain.
+ * store, another page of that store, or a page on another domain. A product
+ * page on the store's internal Shopify address, which ends in
+ * `.myshopify.com`, is a product page of the store.
  */
 export type LinkKind = 'product' | 'not_product' | 'other_store';
 
@@ -280,6 +335,20 @@ export interface CreativeSummary {
   description: string | null;
   callToAction: string | null;
   platforms: string[];
+  /**
+   * How many creatives Meta's library groups with this one, itself included,
+   * because they show the same thing. Null when the library did not say.
+   */
+  versionCount: number | null;
+  /**
+   * The format, in the library's own name for it: `IMAGE`, `VIDEO`,
+   * `CAROUSEL`, `DCO` for one the library puts together from several texts
+   * and files, `DPA` for one filled from a product catalog, or another name.
+   * Null when the library did not say.
+   */
+  format: string | null;
+  /** The two-letter codes of the countries the library says the creative reached. Empty when it did not say. */
+  reachedCountries: string[];
   /** True for a creative that the first load of its competitor recorded. */
   isBaseline: boolean;
   media: CreativeMediaItem[];

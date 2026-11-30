@@ -1,6 +1,7 @@
 // The page of one competitor, at /competitors/<id>: its name and state on
-// top, then its timeline, its live ads, its products and its settings as
-// views of one page. The view is in the address, so a link can open one.
+// top, what the Ad Library says about its page, then its timeline, its live
+// ads, its products and its settings as views of one page. The view is in the
+// address, so a link can open one.
 
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
@@ -11,6 +12,7 @@ import { CompetitorBadges, isOnFirstLoad, staleSentence } from '../components/co
 import { AvailabilityBadge, CreativeCard, Price } from '../components/creative-card';
 import { CreativeDetailDialog } from '../components/creative-detail';
 import { EmptyState, QueryErrorState } from '../components/empty-state';
+import { PageDetailsBlock } from '../components/page-details';
 import { BackLink, PageFrame, PageHeader } from '../components/page-header';
 import { PageRequest } from '../components/page-request';
 import { useAppNotice } from '../components/state-notice';
@@ -439,6 +441,8 @@ export function CompetitorPage() {
       />
 
       <Notices competitor={detail} />
+
+      {detail.pageDetails ? <PageDetailsBlock details={detail.pageDetails} /> : null}
 
       <Tabs
         value={view}

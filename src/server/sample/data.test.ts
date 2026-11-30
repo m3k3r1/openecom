@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { findViolations } from '../../../scripts/check-names';
-import { rawCreative, rawProduct } from '../../../test/fake-vexqo';
+import { rawCreative, rawPageInfo, rawProduct } from '../../../test/fake-vexqo';
 import { createTestDeps, giveVexqoKey, signUp, type TestDeps } from '../../../test/helpers';
 import { NORTH_PEAK, northPeak, startTracker, type TrackerTest } from '../../../test/tracker';
 import type {
@@ -17,6 +17,7 @@ import type {
   CompetitorSummary,
   CreativeListResponse,
   CreativeSummary,
+  PageDetails,
   ProductListResponse,
   TimelineEntry,
   TimelineResponse,
@@ -99,6 +100,28 @@ function creativesOf(read: Watchlist): CreativeSummary[] {
       ...entry.linkedCreatives,
     ]),
   ]);
+}
+
+/**
+ * The type of every value of a creative that the library gives beyond its
+ * words and files, so two creatives can be compared by it.
+ */
+function libraryFactTypes(creative: CreativeSummary): Record<string, string> {
+  const { versionCount, format, reachedCountries } = creative;
+  return {
+    versionCount: versionCount === null || (Number.isInteger(versionCount) && versionCount >= 1) ? 'count' : 'other',
+    format: format === null || (typeof format === 'string' && /^[A-Z][A-Z0-9_]*$/.test(format)) ? 'name' : 'other',
+    reachedCountries:
+      Array.isArray(reachedCountries) && reachedCountries.every((code) => /^[A-Z]{2}$/.test(code)) ? 'codes' : 'other',
+  };
+}
+
+const AS_THE_LIBRARY_GIVES_IT = { versionCount: 'count', format: 'name', reachedCountries: 'codes' };
+
+/** The type of every value of the details of a page: `text`, `count`, `flag`, `time` or `list`, with `null` where it may be none. */
+function pageDetailTypes(details: PageDetails): Record<string, string> {
+  const typeOf = (value: unknown) => (Array.isArray(value) ? 'list' : value === null ? 'null' : typeof value);
+  return Object.fromEntries(Object.entries(details).map(([key, value]) => [key, typeOf(value)]));
 }
 
 /** The day a time falls on in UTC. */
@@ -291,6 +314,60 @@ describe('the sample set', () => {
     expect(notOnShopify?.timeline.events.every((entry) => entry.product === null)).toBe(true);
   });
 
+  it('gives every creative how many versions it has, its format and the countries it reached, as the library gives them', async () => {
+    const read = await readAll(app);
+    const creatives = creativesOf(read);
+
+    for (const creative of creatives) {
+      expect(libraryFactTypes(creative), creative.id).toEqual(AS_THE_LIBRARY_GIVES_IT);
+    }
+    // The set shows each fact at least once, and a creative with one version too.
+    expect(creatives.some((creative) => (creative.versionCount ?? 0) > 1)).toBe(true);
+    expect(creatives.some((creative) => creative.versionCount === 1)).toBe(true);
+    expect(creatives.some((creative) => creative.reachedCountries.length > 0)).toBe(true);
+    expect(creatives.some((creative) => creative.reachedCountries.length === 0)).toBe(true);
+    expect([...new Set(creatives.map((creative) => creative.format))].sort()).toEqual([
+      'CAROUSEL',
+      'DCO',
+      'DPA',
+      'IMAGE',
+      'VIDEO',
+    ]);
+    // A creative that shows a video has the format of one.
+    for (const creative of creatives.filter((one) => one.media[0]?.kind === 'video')) {
+      expect(creative.format, creative.id).toBe('VIDEO');
+    }
+  });
+
+  it('gives every competitor what the library says about its page, with nothing that could lead to a real profile', async () => {
+    const read = await readAll(app);
+
+    for (const { detail } of read.stores) {
+      const details = detail.pageDetails;
+      if (!details) throw new Error(`${detail.name} has no page details`);
+      expect(details.likes).toEqual(expect.any(Number));
+      expect(details.instagramFollowers).toEqual(expect.any(Number));
+      expect(details.category).toEqual(expect.any(String));
+      expect(details.about).toEqual(expect.any(String));
+      expect(details.createdAt).toBeLessThan(detail.createdAt);
+      expect(details.managedFrom.length).toBeGreaterThan(0);
+      // It was read by the last refresh.
+      expect(details.readAt).toBe(detail.lastSuccessAt);
+      // Instagram takes letters, digits, dots and underscores in a name. A
+      // sample name has a hyphen, so no profile of that name can exist and
+      // the web app builds no link from it.
+      expect(details.instagramName).toMatch(/-/);
+      expect(details.instagramName).not.toMatch(/^[A-Za-z0-9._]{1,30}$/);
+      // An id of the library has at most 20 digits.
+      for (const related of details.relatedPages) expect(related.id).toMatch(/^\d{21}$/);
+    }
+    const all = read.stores.flatMap((store) => store.detail.pageDetails ?? []);
+    expect(all.some((details) => details.pageVerified === true)).toBe(true);
+    expect(all.some((details) => details.pageVerified === false)).toBe(true);
+    expect(all.some((details) => details.confirmedOwner === null)).toBe(true);
+    expect(all.some((details) => details.relatedPages.length > 0)).toBe(true);
+  });
+
   it('holds a product whose price dropped on the day a creative that leads to it started', async () => {
     const read = await readAll(app);
     const entries = read.stores.flatMap((store) => store.timeline.events);
@@ -434,9 +511,17 @@ describe('the sample set next to a real competitor', () => {
 
     sell('60.00', true);
     tracker.fake.setPage(NORTH_PEAK, {
-      live: [rawCreative({ ...northPeak, id: '880000000001', linkUrl: PACK })],
+      live: [rawCreative({ ...northPeak, id: '880000000001', linkUrl: PACK, versions: 3, countries: ['GB'] })],
       stopped: [rawCreative({ ...northPeak, id: '880000000002', active: false })],
     });
+    tracker.fake.setPageInfo(
+      NORTH_PEAK,
+      rawPageInfo({
+        pageId: NORTH_PEAK,
+        pageName: 'North Peak',
+        relatedPages: [{ pageId: '700100200560', pageName: 'North Peak UK', country: 'GB', countryName: 'United Kingdom' }],
+      }),
+    );
     await tracker.refresh(competitorId);
     // The second refresh finds a lower price and the product out of stock.
     sell('48.00', false);
@@ -466,6 +551,9 @@ describe('the sample set next to a real competitor', () => {
     for (const { detail, timeline, products } of read.stores) {
       note('a competitor', detail);
       note('a page', detail.page);
+      note('the details of a page', detail.pageDetails);
+      for (const entry of detail.pageDetails?.managedFrom ?? []) note('a country a page is managed from', entry);
+      for (const related of detail.pageDetails?.relatedPages ?? []) note('a related page', related);
       note('a timeline page', timeline);
       for (const entry of timeline.events) {
         note('a timeline entry', entry);
@@ -494,6 +582,35 @@ describe('the sample set next to a real competitor', () => {
     expect(real.competitors.map((competitor) => [competitor.id, competitor.isSample])).toEqual([[competitorId, false]]);
     expect(sample.competitors.map((competitor) => competitor.id)).toEqual(SAMPLE_IDS);
     expect(shapesOf(sample)).toEqual(shapesOf(real));
+  });
+
+  it('gives the new values of a sample creative and of a sample page the types that a real one has', async () => {
+    const real = await readAll(tracker.app, tracker.user.headers);
+    const sample = await readAll(tracker.app);
+
+    const realCreatives = creativesOf(real);
+    expect(realCreatives.length).toBeGreaterThan(0);
+    for (const creative of [...realCreatives, ...creativesOf(sample)]) {
+      expect(libraryFactTypes(creative), creative.id).toEqual(AS_THE_LIBRARY_GIVES_IT);
+    }
+    expect(realCreatives.find((creative) => creative.libraryId === '880000000001')).toMatchObject({
+      versionCount: 3,
+      format: 'IMAGE',
+      reachedCountries: ['GB'],
+    });
+
+    const realDetails = real.stores[0]?.detail.pageDetails;
+    if (!realDetails) throw new Error('The real competitor has no page details');
+    const realTypes = pageDetailTypes(realDetails);
+    // The page the fake describes has a value for everything.
+    expect(Object.values(realTypes)).not.toContain('null');
+    for (const { detail } of sample.stores) {
+      if (!detail.pageDetails) throw new Error(`${detail.name} has no page details`);
+      for (const [key, type] of Object.entries(pageDetailTypes(detail.pageDetails))) {
+        // A sample page may lack a value. Where it has one, its type is that of the real one.
+        if (type !== 'null') expect(type, `${detail.name} ${key}`).toBe(realTypes[key]);
+      }
+    }
   });
 
   it('answers 404 to a visitor with no session who asks for the real competitor', async () => {

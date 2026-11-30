@@ -17,6 +17,7 @@
 
 import { sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { PageDetails } from '../../shared/types';
 
 const id = () =>
   text('id')
@@ -98,6 +99,14 @@ export const competitor = sqliteTable(
     pageId: text('page_id'),
     pageName: text('page_name'),
     pageProfileUrl: text('page_profile_url'),
+    /**
+     * What Meta's library says about the page, such as its likes, its
+     * Instagram account, its owner and where it is managed from. Null until a
+     * refresh has read it.
+     */
+    pageDetails: text('page_details', { mode: 'json' }).$type<Omit<PageDetails, 'readAt'>>(),
+    /** When a refresh last read `pageDetails`. */
+    pageDetailsReadAt: integer('page_details_read_at'),
     /** A two-letter country code, or `ALL`. */
     country: text('country').notNull().default('ALL'),
     /** `needs_page` is a competitor saved by store address with no page found. It is never scheduled. */
@@ -164,6 +173,12 @@ export const creative = sqliteTable(
     description: text('description'),
     callToAction: text('call_to_action'),
     platforms: text('platforms', { mode: 'json' }).$type<string[]>().notNull().default([]),
+    /** How many creatives the library groups with this one, itself included. Null when it did not say. */
+    versionCount: integer('version_count'),
+    /** The library's name for the format, such as `IMAGE`, `VIDEO` or `DCO`. Null when it gave none. */
+    format: text('format'),
+    /** The two-letter codes of the countries the library says the creative reached. */
+    reachedCountries: text('reached_countries', { mode: 'json' }).$type<string[]>().notNull().default([]),
     /** True for a creative recorded by the first load of its competitor. */
     isBaseline: integer('is_baseline', { mode: 'boolean' }).notNull().default(false),
   },

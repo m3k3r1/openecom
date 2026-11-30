@@ -19,6 +19,7 @@ import type {
   CreativeLink,
   CreativeMediaItem,
   CreativeSummary,
+  PageDetails,
   ProductChange,
   ProductState,
   ProductSummary,
@@ -116,9 +117,16 @@ interface CreativeSpec {
    * store, shown by its still, or an image that could not be fetched.
    */
   media?: 'video' | 'missing';
+  /** How many creatives the library groups with this one. One when left out. */
+  versions?: number;
+  /** The library's name for the format. `VIDEO` for a creative that shows a video and `IMAGE` for any other when left out. */
+  format?: 'CAROUSEL' | 'DCO' | 'DPA';
   /** A product of the store, a path on the store's domain, or a whole address. */
   links: (ProductSpec | string)[];
 }
+
+/** What the library says about the page of a store, without the time it was read. */
+type PageSpec = Omit<PageDetails, 'readAt'>;
 
 interface StoreSpec {
   /** The store's name in its ids and its image files. */
@@ -130,12 +138,23 @@ interface StoreSpec {
   /** How many days ago the store was added. Its first load ran that day. */
   watchedDays: number;
   onShopify: boolean;
+  /**
+   * The countries the library says each creative of the store reached. It
+   * says so for the European Union and the United Kingdom, and gives none
+   * for a store that sells elsewhere.
+   */
+  reachedCountries: string[];
+  page: PageSpec;
   products: ProductSpec[];
   creatives: CreativeSpec[];
 }
 
 // An id of the library has at most 20 digits. The page ids below have 21 and
 // the creative ids 23, so a link built from one leads to no real page.
+//
+// An Instagram name is made of letters, digits, dots and underscores. Each
+// name below has a hyphen, so no profile of that name can exist and the web
+// app builds no link from it.
 
 // An outdoor store. Its tent got cheaper on the day a creative for the sale
 // started, and its jacket's creative stopped while the jacket was sold out.
@@ -188,6 +207,24 @@ const tarnfell: StoreSpec = {
   country: 'ALL',
   watchedDays: 36,
   onShopify: true,
+  reachedCountries: [],
+  page: {
+    likes: 48_200,
+    instagramName: 'tarnfell-outdoor',
+    instagramFollowers: 61_500,
+    pageVerified: false,
+    instagramVerified: false,
+    category: 'Outdoor equipment store',
+    confirmedOwner: 'Tarnfell Outdoor Co.',
+    createdAt: Date.UTC(2016, 2, 14),
+    nameChanges: 1,
+    managedFrom: [
+      { country: 'US', people: 6 },
+      { country: 'CA', people: 2 },
+    ],
+    about: 'Tents, packs and layers for people who sleep outside. We test everything on our own trips first.',
+    relatedPages: [{ id: '900000000000000000011', name: 'Tarnfell Outdoor Canada', country: 'CA' }],
+  },
   products: [driftTent, screePack, cinderJacket, flintStove, merinoCrew],
   creatives: [
     {
@@ -272,6 +309,7 @@ const tarnfell: StoreSpec = {
       title: 'Drift 2P Tent, $50 off',
       description: 'Footprint included',
       callToAction: 'Get offer',
+      versions: 4,
       links: [driftTent],
     },
     {
@@ -280,6 +318,7 @@ const tarnfell: StoreSpec = {
       text: 'Trail Week: up to 25% off tents, packs and layers. Ends Sunday night.',
       title: 'Trail Week sale',
       description: 'Free shipping over $75',
+      format: 'CAROUSEL',
       links: ['/collections/trail-week', driftTent],
     },
     {
@@ -296,6 +335,7 @@ const tarnfell: StoreSpec = {
       text: 'The Scree 45L now comes in slate. Same frame, same 1.4 kg, new colour.',
       title: 'Scree 45L Pack in slate',
       description: '$174',
+      versions: 2,
       links: [screePack],
     },
   ],
@@ -354,6 +394,24 @@ const pellwick: StoreSpec = {
   country: 'GB',
   watchedDays: 34,
   onShopify: true,
+  reachedCountries: ['GB'],
+  page: {
+    likes: 126_000,
+    instagramName: 'pellwick-skin',
+    instagramFollowers: 212_000,
+    pageVerified: true,
+    instagramVerified: true,
+    category: 'Skin care brand',
+    confirmedOwner: 'Pellwick Skin Ltd',
+    createdAt: Date.UTC(2019, 8, 3),
+    nameChanges: 0,
+    managedFrom: [
+      { country: 'GB', people: 5 },
+      { country: 'IE', people: 1 },
+    ],
+    about: 'Skincare in small batches for skin that reacts to everything. No fragrance, ever.',
+    relatedPages: [{ id: '900000000000000000012', name: 'Pellwick Skin Ireland', country: 'IE' }],
+  },
   products: [oatCream, kelpCleanser, rosehipOil, clayMask, starterTrio],
   creatives: [
     {
@@ -398,6 +456,8 @@ const pellwick: StoreSpec = {
       text: 'New to Pellwick? Start with the trio: cleanser, cream and night oil for £49.',
       title: 'The Starter Trio',
       description: 'Save £13 on the three',
+      versions: 3,
+      format: 'DCO',
       links: [starterTrio],
     },
     {
@@ -424,6 +484,7 @@ const pellwick: StoreSpec = {
       started: 11,
       text: 'Cleanse, then seal it in. These are the two we would keep if we could only keep two.',
       title: 'The everyday pair',
+      format: 'CAROUSEL',
       links: [kelpCleanser, oatCream],
     },
     {
@@ -464,6 +525,22 @@ const brassfinch: StoreSpec = {
   country: 'ALL',
   watchedDays: 31,
   onShopify: false,
+  reachedCountries: ['DE', 'NL', 'FR', 'AT', 'BE'],
+  page: {
+    likes: 9_840,
+    instagramName: 'brassfinch-coffee',
+    instagramFollowers: 23_100,
+    pageVerified: false,
+    instagramVerified: false,
+    category: 'Kitchen and cooking',
+    // The library names an owner only for a page whose owner Meta has confirmed.
+    confirmedOwner: null,
+    createdAt: Date.UTC(2021, 4, 20),
+    nameChanges: 2,
+    managedFrom: [{ country: 'PT', people: 3 }],
+    about: 'Hand grinders, kettles and drippers for a slower cup of coffee.',
+    relatedPages: [],
+  },
   products: [handGrinder, gooseneckKettle, brewScale, flatDripper, brewDuo],
   creatives: [
     {
@@ -489,6 +566,7 @@ const brassfinch: StoreSpec = {
       text: '38 grind steps, steel burrs and no wobble. The B38 hand grinder goes from espresso to French press.',
       title: 'B38 Hand Grinder',
       description: '€89 with a spare burr set',
+      versions: 2,
       links: [handGrinder],
     },
     {
@@ -541,6 +619,7 @@ const brassfinch: StoreSpec = {
       text: 'Grinder and kettle together for €128. That is €25 less than buying them apart.',
       title: 'The Brew Duo',
       description: 'The B38 and the brass kettle',
+      format: 'DPA',
       links: [brewDuo],
     },
   ],
@@ -730,6 +809,9 @@ function buildStore(spec: StoreSpec, clock: Clock, now: number): BuiltStore {
       description: one.description ?? null,
       callToAction: one.callToAction ?? 'Shop now',
       platforms: one.platforms ?? ['FACEBOOK', 'INSTAGRAM'],
+      versionCount: one.versions ?? 1,
+      format: one.format ?? (one.media === 'video' ? 'VIDEO' : 'IMAGE'),
+      reachedCountries: spec.reachedCountries,
       isBaseline,
       media,
       links,
@@ -827,6 +909,7 @@ function buildStore(spec: StoreSpec, clock: Clock, now: number): BuiltStore {
     loadStoppedCreatives: true,
     storePlatform: spec.onShopify ? 'shopify' : 'not_shopify',
     missingProductData: spec.onShopify ? null : 'store_not_shopify',
+    pageDetails: { ...spec.page, readAt: lastRefresh },
   };
 
   return { summary, detail, creatives, products: tracked, events };

@@ -86,6 +86,40 @@ describe('classifying a destination', () => {
     expect(classifyDestination('https://gear-outlet.example/products/pack', null)).toBe('product');
     expect(classifyDestination('https://gear-outlet.example/collections/all', null)).toBe('not_product');
   });
+
+  it("names a product page on a store's internal Shopify address a product, whatever the store's own address is", () => {
+    for (const address of [
+      'https://north-peak-store.myshopify.com/products/pack',
+      'https://north-peak-store.myshopify.com/products/pack?variant=441',
+      'https://NORTH-PEAK-STORE.MyShopify.com/en-gb/collections/autumn/products/pack',
+    ]) {
+      expect(classifyDestination(address, STORE), address).toBe('product');
+      expect(classifyDestination(address, 'another-store.example'), address).toBe('product');
+      expect(classifyDestination(address, null), address).toBe('product');
+    }
+  });
+
+  it('leaves a page on an internal Shopify address that is no product page what it was', () => {
+    for (const address of [
+      'https://north-peak-store.myshopify.com/',
+      'https://north-peak-store.myshopify.com/collections/autumn',
+      'https://north-peak-store.myshopify.com/products/',
+    ]) {
+      expect(classifyDestination(address, STORE), address).toBe('other_store');
+      expect(classifyDestination(address, null), address).toBe('not_product');
+    }
+  });
+
+  it('takes only a host that ends in `.myshopify.com` for an internal Shopify address', () => {
+    for (const address of [
+      'https://myshopify.com/products/pack',
+      'https://north-peak-myshopify.com/products/pack',
+      'https://north-peak-store.myshopify.com.gear-outlet.example/products/pack',
+      'https://gear-outlet.example/products/pack?shop=north-peak-store.myshopify.com',
+    ]) {
+      expect(classifyDestination(address, STORE), address).toBe('other_store');
+    }
+  });
 });
 
 describe('the links of a creative', () => {
@@ -104,6 +138,23 @@ describe('the links of a creative', () => {
     expect(links).toEqual([
       { url: 'https://north-peak.example/collections/autumn', kind: 'not_product' },
       { url: 'https://north-peak.example/products/pack', kind: 'product' },
+      { url: 'https://gear-outlet.example/products/pack', kind: 'other_store' },
+    ]);
+  });
+
+  it("count a product page on the store's internal Shopify address as a product of the store", () => {
+    const links = classifyLinks(
+      [
+        'https://north-peak-store.myshopify.com/products/pack?utm_source=facebook',
+        'https://north-peak-store.myshopify.com/collections/autumn',
+        'https://gear-outlet.example/products/pack',
+      ],
+      STORE,
+    );
+
+    expect(links).toEqual([
+      { url: 'https://north-peak-store.myshopify.com/products/pack', kind: 'product' },
+      { url: 'https://north-peak-store.myshopify.com/collections/autumn', kind: 'other_store' },
       { url: 'https://gear-outlet.example/products/pack', kind: 'other_store' },
     ]);
   });
@@ -135,6 +186,14 @@ describe('the product a destination leads to', () => {
     expect(productAddress('https://www.north-peak.example/products/pack')).toMatchObject({
       url: 'https://www.north-peak.example/products/pack',
       storeDomain: 'north-peak.example',
+    });
+  });
+
+  it("is the internal Shopify address itself for a link to one, so the product is read where the link leads", () => {
+    expect(productAddress('https://north-peak-store.myshopify.com/products/pack?variant=441')).toEqual({
+      url: 'https://north-peak-store.myshopify.com/products/pack',
+      storeDomain: 'north-peak-store.myshopify.com',
+      handle: 'pack',
     });
   });
 

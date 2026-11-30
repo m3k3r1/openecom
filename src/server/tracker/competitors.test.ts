@@ -181,6 +181,8 @@ describe('previewing a competitor', () => {
       { page_id: NORTH_PEAK, active_status: 'active', limit: '30', country: 'GB' },
       { page_id: NORTH_PEAK, active_status: 'inactive', limit: '1', country: 'GB' },
     ]);
+    // The details of the page are read by a refresh, and the lookup asks for none.
+    for (const request of fake.requests) expect(request.query).not.toHaveProperty('include_page_info');
   });
 
   it('makes no request for the stopped list when that load is off', async () => {

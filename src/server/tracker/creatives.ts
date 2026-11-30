@@ -13,13 +13,22 @@ import type { Database } from '../db/client';
 import { competitor, creative, creativeLink, creativeMedia, mediaFile, product } from '../db/schema';
 import type { Creative, CreativeList, CreativeState } from '../vexqo/types';
 import { recordCreativeEvent } from './events';
-import { classifyLinks, normaliseDestination } from './links';
+import { classifyDestination, classifyLinks, normaliseDestination } from './links';
 import { mediaSourcesOf, renewMediaSources } from './media';
 import { productSummary } from './products';
 import { ownsCompetitor, stillRunning } from './queries';
 
 type CompetitorRow = typeof competitor.$inferSelect;
 type CreativeRow = typeof creative.$inferSelect;
+
+/**
+ * What the library says about a creative beyond its words and files. All of
+ * it can change while the creative runs, so every read of a running creative
+ * takes it over as that read gave it.
+ */
+function libraryFactsOf(seen: Creative) {
+  return { versionCount: seen.versionCount, format: seen.format, reachedCountries: seen.reachedCountries };
+}
 
 /** When a list was read, and whether its run is the first load of the competitor. */
 export interface Sighting {
@@ -59,6 +68,7 @@ function addCreative(
       description: seen.description,
       callToAction: seen.callToAction,
       platforms: seen.platforms,
+      ...libraryFactsOf(seen),
       isBaseline: at.baseline,
     })
     .returning({ id: creative.id })
@@ -81,6 +91,37 @@ function addCreative(
 }
 
 /**
+ * Gives every stored link of a competitor the kind that the rule in links.ts
+ * and the competitor's store address give it now, and returns how many links
+ * it changed. A link is stored with the kind it had on the day it was read,
+ * under the rule and the store address of that day. Only a link whose kind
+ * differs is written. One that is no product link any more loses its product.
+ * One that became a product link gets its product from the next refresh.
+ *
+ * It asks the data source nothing.
+ */
+export function reclassifyLinks(tx: Database, tracked: Pick<CompetitorRow, 'id' | 'storeDomain'>): number {
+  const stored = tx
+    .select({ id: creativeLink.id, url: creativeLink.destinationUrl, kind: creativeLink.kind })
+    .from(creativeLink)
+    .innerJoin(creative, eq(creative.id, creativeLink.creativeId))
+    .where(eq(creative.competitorId, tracked.id))
+    .all();
+
+  let changed = 0;
+  for (const link of stored) {
+    const kind = classifyDestination(link.url, tracked.storeDomain);
+    if (kind === link.kind) continue;
+    tx.update(creativeLink)
+      .set(kind === 'product' ? { kind } : { kind, productId: null })
+      .where(eq(creativeLink.id, link.id))
+      .run();
+    changed += 1;
+  }
+  return changed;
+}
+
+/**
  * Stores what a read of the running creatives returned.
  *
  * A creative that is new gets a start event, dated by the library. One that
@@ -90,7 +131,9 @@ function addCreative(
  * `missing`. A read that is not complete can show what runs, and never what
  * is gone.
  *
- * It also takes over the page's name and profile address as the read gave them.
+ * It also takes over the page's name and profile address as the read gave
+ * them, and what the library says about the page when the read brought it. A
+ * read that brought none leaves what is stored.
  */
 export function storeLiveRead(tx: Database, tracked: CompetitorRow, read: CreativeList, at: Sighting): void {
   const stored = new Map(
@@ -135,6 +178,7 @@ export function storeLiveRead(tx: Database, tracked: CompetitorRow, read: Creati
         lastSeenAt: at.now,
         missingSince: null,
         stillRunningLookups: 0,
+        ...libraryFactsOf(found),
         ...(known.state === 'stopped' ? { stoppedAt: null, stoppedSource: null } : {}),
       })
       .where(eq(creative.id, known.id))
@@ -167,9 +211,13 @@ export function storeLiveRead(tx: Database, tracked: CompetitorRow, read: Creati
   const pageProfileUrl = read.creatives.find(
     (found) => found.pageProfileUrl !== null && normaliseDestination(found.pageProfileUrl) !== null,
   )?.pageProfileUrl;
-  if (pageName || pageProfileUrl) {
+  if (pageName || pageProfileUrl || read.pageDetails) {
     tx.update(competitor)
-      .set({ ...(pageName ? { pageName } : {}), ...(pageProfileUrl ? { pageProfileUrl } : {}) })
+      .set({
+        ...(pageName ? { pageName } : {}),
+        ...(pageProfileUrl ? { pageProfileUrl } : {}),
+        ...(read.pageDetails ? { pageDetails: read.pageDetails, pageDetailsReadAt: at.now } : {}),
+      })
       .where(eq(competitor.id, tracked.id))
       .run();
   }
@@ -312,6 +360,9 @@ export function creativeSummaries(db: Database, rows: CreativeRow[]): CreativeSu
     description: row.description,
     callToAction: row.callToAction,
     platforms: row.platforms,
+    versionCount: row.versionCount,
+    format: row.format,
+    reachedCountries: row.reachedCountries,
     isBaseline: row.isBaseline,
     media: media.get(row.id) ?? [],
     links: links.get(row.id) ?? [],

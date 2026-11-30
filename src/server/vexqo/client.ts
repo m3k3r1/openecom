@@ -13,6 +13,7 @@ import {
   VexqoError,
 } from './errors';
 import { count, fields, text } from './json';
+import { mapPageDetails } from './page';
 import { mapProduct } from './product';
 import { type QueueTime, type RequestQueue, systemTime } from './queue';
 import { mapCreative } from './snapshot';
@@ -52,7 +53,20 @@ const DEFAULT_SEARCH_LIMIT = 30;
 // Two documented options are left out on purpose: `include_products` and
 // `include_ad_details`. Either one raises the credits held for a request far
 // above the price of the read: by 100, and by 2 for each creative asked for.
-const LIST_PARAMETERS = ['q', 'page_id', 'country', 'active_status', 'limit', 'cursor', 'view'] as const;
+//
+// `include_page_info` costs nothing. The API takes it only with a `page_id`
+// and only on a request with no `cursor`, and turns down any other request
+// that carries it. `readList` is the one place that sets it.
+const LIST_PARAMETERS = [
+  'q',
+  'page_id',
+  'country',
+  'active_status',
+  'limit',
+  'cursor',
+  'include_page_info',
+  'view',
+] as const;
 const LOOKUP_PARAMETERS = ['view'] as const;
 
 type Query<Names extends readonly string[]> = Partial<Record<Names[number], string>>;
@@ -96,6 +110,12 @@ export interface PageCreativesInput {
   country?: string;
   /** Read no more creatives than this. Without it the whole list is read. */
   max?: number;
+  /**
+   * True also asks what the library says about the page itself, with the
+   * first request of the read. It costs nothing more. The answer is the
+   * `pageDetails` of the list.
+   */
+  includePageDetails?: boolean;
 }
 
 export interface CreativeSearchInput {
@@ -150,6 +170,8 @@ interface Answer {
 
 interface ListPage {
   records: unknown[];
+  /** What the answer carried about the page, as it came. */
+  pageInfo: unknown;
   nextCursor: string | null;
   refusedRequests: number;
   totalResults: number | null;
@@ -321,6 +343,7 @@ export function createVexqoClient(options: VexqoClientOptions): VexqoClient {
     }
     return {
       records: body.ads,
+      pageInfo: body.page_info,
       nextCursor: text(information.next_cursor),
       refusedRequests: count(information.refused_requests) ?? 0,
       totalResults: count(information.total_results),
@@ -333,15 +356,20 @@ export function createVexqoClient(options: VexqoClientOptions): VexqoClient {
    * with the same parameters and the cursor of the page before, as the API
    * requires. With `startCursor` the first page is the one that cursor points
    * at, and an expired `startCursor` is the caller's to handle.
+   *
+   * With `pageDetails`, the first request of the read also asks for the
+   * details of the page. Only a read of one page from its top may set it.
    */
   async function readList(
     call: VexqoCall,
     base: ListQuery,
     max: number,
     context: RequestContext,
-    startCursor: string | null = null,
+    options: { startCursor?: string | null; pageDetails?: boolean } = {},
   ): Promise<CreativeList> {
+    const { startCursor = null, pageDetails: wantsPageDetails = false } = options;
     const creatives = new Map<string, Creative>();
+    let pageDetails: CreativeList['pageDetails'] = null;
     // The library's list is live: a creative can move while it is read and
     // show up on two pages. The ids seen since the top of this pass tell a
     // page with a repeat from a page that brings nothing new at all.
@@ -360,6 +388,8 @@ export function createVexqoClient(options: VexqoClientOptions): VexqoClient {
       const limit = Math.min(PAGE_SIZE, max - creatives.size);
       const query: ListQuery = { ...base, limit: String(limit) };
       if (cursor !== null) query.cursor = cursor;
+      // A read that starts over after an expired cursor has the details from its first request.
+      else if (wantsPageDetails && pagesRead === 0) query.include_page_info = 'true';
 
       let page: ListPage;
       let mapped: Creative[];
@@ -381,6 +411,7 @@ export function createVexqoClient(options: VexqoClientOptions): VexqoClient {
         break;
       }
       pagesRead += 1;
+      pageDetails ??= mapPageDetails(page.pageInfo);
       creditsUsed += page.creditsUsed;
       resumeFrom = page.nextCursor;
       totalResults ??= page.totalResults;
@@ -411,6 +442,7 @@ export function createVexqoClient(options: VexqoClientOptions): VexqoClient {
 
     return {
       creatives: [...creatives.values()].slice(0, max),
+      pageDetails,
       complete,
       pagingError,
       totalResults,
@@ -432,6 +464,7 @@ export function createVexqoClient(options: VexqoClientOptions): VexqoClient {
         },
         input.max ?? Number.POSITIVE_INFINITY,
         context,
+        { pageDetails: input.includePageDetails },
       );
     },
 
@@ -441,7 +474,7 @@ export function createVexqoClient(options: VexqoClientOptions): VexqoClient {
         { q: input.query, country: (input.country ?? 'ALL').toUpperCase(), active_status: 'active', view: 'raw' },
         input.limit ?? DEFAULT_SEARCH_LIMIT,
         context,
-        input.cursor ?? null,
+        { startCursor: input.cursor ?? null },
       );
     },
 
