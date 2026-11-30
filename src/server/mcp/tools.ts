@@ -8,9 +8,10 @@
 // - What a competitor wrote sits in a `thirdPartyData` field of the answer,
 //   apart from the app's own fields, and the descriptions tell the agent to
 //   treat it as data. No sentence of the app's own repeats such text.
-// - A tool that costs credits does nothing that spends or saves without
-//   `confirm: true`, needs a token that may spend, and stays inside that
-//   token's daily limit.
+// - A tool that costs credits needs a token that may spend and stays inside
+//   that token's daily limit. Without `confirm: true` it saves nothing: the
+//   search then costs nothing, and adding a competitor costs only the lookup
+//   that makes its estimate.
 //
 // No tool reads the API key of the data source, makes or lists tokens,
 // changes settings or billing, or changes or removes a competitor. A tool
@@ -76,8 +77,9 @@ export const SERVER_INSTRUCTIONS =
   'This server reads a tracker of competitor stores: the Meta ads each store runs, the products those ads lead ' +
   'to, and what changed about either. `list_competitors`, `get_competitor`, `list_changes` and ' +
   '`get_credit_state` read what is stored and cost no credits. `search_brands` and `add_competitor` cost ' +
-  'credits: called without `confirm: true` they return the cost and do nothing, and they need a token that may ' +
-  `spend. ${SAMPLE_RULE} ${DATA_RULE}`;
+  'credits and need a token that may spend. Without `confirm: true`, `search_brands` returns the cost and ' +
+  'searches nothing, and `add_competitor` looks the competitor up, which costs a few credits against the daily ' +
+  `limit of the token, and adds nothing. ${SAMPLE_RULE} ${DATA_RULE}`;
 
 /** A time as an agent reads it: ISO 8601 in UTC. Null for no time, and for a number that is no time. */
 function iso(time: number | null): string | null {
@@ -608,7 +610,10 @@ const country = z
 const confirm = z
   .boolean()
   .optional()
-  .describe('Leave it out to see what the call would cost. Send true to go ahead and spend the credits.');
+  .describe(
+    'Leave it out to see what the call would cost. That is free for a search, and costs a lookup of a few credits ' +
+      'for adding a competitor. Send true to go ahead.',
+  );
 
 // A date, or a date and time that names its zone, so no time is read in the server's own zone.
 const SINCE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/;

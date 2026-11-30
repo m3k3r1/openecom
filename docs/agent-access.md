@@ -64,7 +64,7 @@ Credits are the credits of your Vexqo account. The app spends them when it asks 
 
 ### The confirm step
 
-A tool that costs credits does nothing that spends or saves when it is called without `confirm`.
+A tool that costs credits saves nothing when it is called without `confirm`. What that first call costs depends on the tool.
 
 - `search_brands` returns the cost of the search, which is up to 3 credits, and searches nothing.
 - `add_competitor` looks the competitor up and returns the estimate. The lookup itself costs a few credits, 7 at most. It adds nothing.

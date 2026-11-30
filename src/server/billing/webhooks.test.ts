@@ -209,6 +209,49 @@ describe('a sync of a customer', () => {
     expect(hosted.account()).toMatchObject({ allowanceMicros: STARTER - 2 * RATE });
   });
 
+  it('keeps the newest report when an earlier read of the same customer answers late', async () => {
+    const { customerId } = await hosted.subscribe();
+    hosted.payments.endSubscription(customerId);
+    await hosted.deliverEvent(customerId, 'customer.subscription.deleted');
+    expect(hosted.account()).toMatchObject({ subscriptionState: 'ended' });
+    const starter = hosted.plan.tiers.find((tier) => tier.id === 'starter');
+    if (!starter) throw new Error('The test plan has no starter tier');
+
+    // The first read from here on gets its answer late. The answer is the
+    // report as it stood when the read was made.
+    const read = hosted.payments.readPayments.bind(hosted.payments);
+    let answerFirstRead = () => {};
+    const firstReadMayAnswer = new Promise<void>((resolve) => {
+      answerFirstRead = resolve;
+    });
+    let asked = 0;
+    vi.spyOn(hosted.payments, 'readPayments').mockImplementation(async (customer) => {
+      asked += 1;
+      const first = asked === 1;
+      const report = await read(customer);
+      if (first) await firstReadMayAnswer;
+      return report;
+    });
+
+    // An event from before the new payment is read first.
+    const early = hosted.deliverEvent(customerId, 'customer.updated');
+    await vi.waitFor(() => expect(asked).toBe(1));
+    // Then the account pays for a new period, and the event about it arrives.
+    hosted.clock.advance(31 * DAY_MS);
+    hosted.payments.payInvoice(customerId, {
+      priceId: starter.priceId,
+      periodEndAt: hosted.clock.now() + 30 * DAY_MS,
+    });
+    const late = hosted.deliverEvent(customerId);
+    // The second event gets the time to go as far as it can before the first read answers.
+    for (let turn = 0; turn < 5; turn += 1) await new Promise<void>((resolve) => setImmediate(resolve));
+    answerFirstRead();
+
+    expect((await early).status).toBe(200);
+    expect((await late).status).toBe(200);
+    expect(hosted.account()).toMatchObject({ subscriptionState: 'active' });
+  });
+
   it('adds the amount of a completed top-up payment to the top-up balance, once', async () => {
     const { customerId } = await hosted.subscribe();
 

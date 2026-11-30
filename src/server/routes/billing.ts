@@ -58,21 +58,16 @@ function checkoutLimit() {
   };
 }
 
-/**
- * Runs the checkout starts of one workspace one after the other. The first
- * checkout of a workspace makes its customer at the payment provider. Two
- * that ran side by side would make two, and the payment on one of them would
- * belong to a customer the workspace does not have.
- */
+/** Runs the calls made under one key one after the other, in the order they were made. */
 function oneAtATime() {
   const last = new Map<string, Promise<unknown>>();
-  return <Started>(workspaceId: string, start: () => Promise<Started>): Promise<Started> => {
-    const before = last.get(workspaceId) ?? Promise.resolve();
-    // A start that failed does not hold up the next one.
-    const mine = before.then(start, start);
-    last.set(workspaceId, mine);
+  return <Result>(key: string, run: () => Promise<Result>): Promise<Result> => {
+    const before = last.get(key) ?? Promise.resolve();
+    // A call that failed does not hold up the next one.
+    const mine = before.then(run, run);
+    last.set(key, mine);
     const forget = () => {
-      if (last.get(workspaceId) === mine) last.delete(workspaceId);
+      if (last.get(key) === mine) last.delete(key);
     };
     mine.then(forget, forget);
     return mine;
@@ -100,7 +95,13 @@ export function billingRoutes({ db, env }: Pick<AppDeps, 'db' | 'env'>, billing:
   const routes = new Hono<AppEnv>();
   const { provider, plan, time } = billing;
   const limited = checkoutLimit();
+  // The first checkout of a workspace makes its customer at the payment
+  // provider. Two that ran side by side would make two, and the payment on one
+  // of them would belong to a customer the workspace does not have.
   const inTurn = oneAtATime();
+  // A sync reads the provider and then writes what it read. Two syncs of one
+  // customer side by side could write the older report last and undo the newer.
+  const syncInTurn = oneAtATime();
 
   routes.onError(answerProblems());
 
@@ -112,7 +113,8 @@ export function billingRoutes({ db, env }: Pick<AppDeps, 'db' | 'env'>, billing:
       return c.json({ code: 'INVALID_REQUEST', message: 'The signature of the event is not valid.' }, 400);
     }
     // A failure in here answers 500, and the provider sends the event again later.
-    if (event.customerId !== null) await syncCustomer({ db, billing }, event.customerId);
+    const { customerId } = event;
+    if (customerId !== null) await syncInTurn(customerId, () => syncCustomer({ db, billing }, customerId));
     return c.json({ received: true });
   });
 
