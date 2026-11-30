@@ -59,6 +59,8 @@
         link.className = 'button';
         link.href = signup;
         link.textContent = 'Get started';
+        link.dataset.analyticsCta = 'hosted_plan';
+        link.dataset.planName = tier.name;
         card.append(name, price, allowance, link);
         return card;
       });
