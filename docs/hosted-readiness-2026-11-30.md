@@ -59,8 +59,10 @@ Run the hosted preview again with `pnpm preview:hosted`. Its accounts and data d
 
 ## Remaining before a paid public launch
 
-1. Complete OpenEcom's Stripe business verification and authorize live CLI access. Live products and prices have not been created.
-2. Configure the production Vexqo account, Stripe secret key, webhook signing secret and matching live tier/portal identifiers. Keep billing disabled until these are ready together.
+OpenEcom's Stripe account is now activated and live CLI access is authorized. The live Starter, Growth and Scale prices, customer portal and production webhook have been created. Stripe's business website, portal return URL and webhook URL use the corrected OpenEcom domains. Checkout's one-subscription limit is enabled, with existing subscribers directed to the app's billing page.
+
+1. Enter the live Stripe API key and matching webhook signing secret in the deployment. The approved Vexqo key and live tier/portal settings are saved in Dokploy, awaiting a complete configuration and restart. Keep billing disabled until these are ready together.
+2. Deploy the completed configuration and verify public pricing, sign-in and Checkout. The running app still returns `available: false` from `/api/plans`, so the landing intentionally shows its preparation message.
 3. Verify deployed webhook delivery, renewal, payment failure and checkout return behavior in an isolated sandbox. Local readback does not establish automatic fulfillment.
 4. Configure an actual mail sender and verify password reset and digest delivery.
 5. Configure and test off-server backups of the persistent data volume.
