@@ -1,0 +1,5 @@
+window.openEcomAnalytics = {
+  projectToken: '${POSTHOG_PROJECT_TOKEN}',
+  apiHost: '${POSTHOG_HOST}',
+  siteHost: '${POSTHOG_SITE_HOST}'
+};
