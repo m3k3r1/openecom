@@ -5,8 +5,8 @@ The repository, landing page and hosted app are public. The hosted app currently
 ## Published
 
 - Repository: https://github.com/m3k3r1/openecom, with a dedicated Vexqo API key section.
-- Landing: https://openseo.vexqo.dev. The default interactive example uses the real store snapshot collected on November 30. Invented samples remain available with `?set=sample`.
-- Hosted app: https://app-openseo.vexqo.dev. The landing's **Use hosted** button opens `/sign-in`, with **Create account** available there.
+- Landing: https://openecom.vexqo.dev. The default interactive example uses the real store snapshot collected on November 30. Invented samples remain available with `?set=sample`.
+- Hosted app: https://app-openecom.vexqo.dev. The landing's **Use hosted** button opens `/sign-in`, with **Create account** available there.
 - A separate OpenEcom project on Dokploy runs the static landing and Docker app. The app has a persistent data volume, one replica and stop-first updates. Both domains use Cloudflare DNS and HTTPS.
 - The Docker image built successfully on Dokploy, the app container became healthy, and the public `/api/health` returned `{"ok":true}`. The public login and real landing examples were checked in the in-app browser.
 

@@ -4,7 +4,7 @@
 
 See the ads your competitors run, the products they sell, and the prices they change—all in one timeline. Keep a watchlist, get a digest of what changed, and let an AI agent review the history.
 
-**[Website & interactive demo](https://openseo.vexqo.dev) · [Self-host](#self-hosting) · [Connect an AI agent](docs/agent-access.md)**
+**[Website & interactive demo](https://openecom.vexqo.dev) · [Self-host](#self-hosting) · [Connect an AI agent](docs/agent-access.md)**
 
 ![OpenEcom watchlist](docs/images/watchlist.png)
 
@@ -16,7 +16,7 @@ Want to use OpenEcom without running a server? The hosted version includes your 
 
 Each monthly plan includes a usage allowance. Need more? Buy a top-up from the billing page. Top-ups carry over between months; the monthly allowance resets each paid period. Refreshes pause when the balance runs out, and your saved history stays readable.
 
-**[Check hosted availability and plans](https://openseo.vexqo.dev/#hosted)**. Paid signups are being prepared; the page shows plans when checkout is available.
+**[Check hosted availability and plans](https://openecom.vexqo.dev/#hosted)**. Paid signups are being prepared; the page shows plans when checkout is available.
 
 ## Why OpenEcom?
 
@@ -75,7 +75,7 @@ You need a [Vexqo](https://vexqo.dev) API key to use live Meta ad and Shopify pr
 
 Your key is stored encrypted in your own database. You pay Vexqo for the API credits you use; OpenEcom's self-hosted software is free. [See credit costs and examples](docs/data-costs.md).
 
-The [hosted version](https://openseo.vexqo.dev/#hosted) includes managed Vexqo access, so hosted users do not need a separate API key.
+The [hosted version](https://openecom.vexqo.dev/#hosted) includes managed Vexqo access, so hosted users do not need a separate API key.
 
 ## What does it cost?
 
