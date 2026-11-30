@@ -27,7 +27,18 @@ async function openSample(page: Page) {
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
 }
 
-test('the landing page loads with the default data set and no error', async ({ page }) => {
+test('the landing page uses real stores by default', async ({ page }) => {
+  const problems = problemsOf(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(LANDING);
+  await expect(page.locator('html')).toHaveAttribute('data-set', 'real');
+  await expect(page.locator('#sketch-stores button')).toHaveCount(4);
+  await expect(page.locator('#sketch-name')).toHaveText('The Oodie');
+  await expect(page.locator('#data-note')).toContainText('Real stores');
+  expect(problems).toEqual([]);
+});
+
+test('the landing page can use the invented sample without errors', async ({ page }) => {
   const problems = problemsOf(page);
   await openSample(page);
 
@@ -51,7 +62,7 @@ test('hosted pricing loads from the app and stays usable on a narrow screen', as
   await expect(plans.getByRole('heading')).toHaveText(['Starter', 'Growth']);
   await expect(plans.locator('.plan-price')).toHaveText(['$10.00 / month', '$30.00 / month']);
   await expect(plans).toContainText('$36.00 of usage included each month.');
-  await expect(page.getByRole('link', { name: 'Use hosted', exact: true })).toHaveAttribute('href', `${BASE_URL}/sign-up`);
+  await expect(page.getByRole('link', { name: 'Use hosted', exact: true })).toHaveAttribute('href', `${BASE_URL}/sign-in`);
   await page.getByRole('link', { name: 'Hosted', exact: true }).click();
 
   const cards = await plans.locator('.plan-card').evaluateAll((elements) => elements.map((el) => {
@@ -68,6 +79,15 @@ test('hosted pricing loads from the app and stays usable on a narrow screen', as
   await plans.getByRole('link', { name: 'Get started' }).first().click();
   await expect(page).toHaveURL(`${BASE_URL}/sign-up`);
   await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible();
+});
+
+test('Use hosted opens login even before paid plans are enabled', async ({ page }) => {
+  await control(page.request, 'reset', { mode: 'hosted' });
+  await page.goto('/e2e/site/index.html?set=sample');
+  await expect(page.locator('#hosted-status')).toContainText('Paid plans are being prepared');
+  await page.getByRole('link', { name: 'Use hosted', exact: true }).click();
+  await expect(page).toHaveURL(`${BASE_URL}/sign-in`);
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
 });
 
 test('a click on a store changes the main area, and a click on a tab changes its content', async ({ page }) => {

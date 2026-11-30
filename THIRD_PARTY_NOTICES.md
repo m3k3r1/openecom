@@ -3,6 +3,15 @@
 Parts of this project are adapted from other open-source work. Each one is
 listed here with what was taken from it and the licence it came under.
 
+## Real-store demonstration data
+
+`landing/real/` contains a dated demonstration of public store and advertising
+data from The Oodie, Comfrt, Lola Blankets and Hug Sleep, read through Vexqo on
+2026-11-30. Brand names, creative text, product images and creative images
+belong to their respective owners. These third-party materials are not covered
+by this repository's MIT license. Their appearance illustrates the tracker;
+it does not indicate affiliation or endorsement.
+
 ## OpenSEO
 
 The look of the web app is adapted from OpenSEO

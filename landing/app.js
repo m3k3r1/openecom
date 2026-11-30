@@ -1591,6 +1591,7 @@
     var sets = window.landingData || {};
     var wanted = new URLSearchParams(window.location.search).get('set');
     if (wanted === 'sample') return done(sets.sample);
+    if (sets.real) return done(sets.real);
 
     var probe = doc.createElement('object');
     var settled = false;

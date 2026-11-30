@@ -28,6 +28,11 @@
   const base = webUrl(appUrl);
   if (!base) return;
   const signup = new URL('/sign-up', base).href;
+  const signin = new URL('/sign-in', base).href;
+  for (const link of hostedLinks) link.href = signin;
+  const signIn = document.getElementById('hosted-sign-in');
+  signIn.href = signin;
+  signIn.hidden = false;
   const money = (amount) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(amount);
 
   fetch(new URL('/api/plans', base), { credentials: 'omit', signal: AbortSignal.timeout(5000) })
@@ -36,7 +41,10 @@
       return response.json();
     })
     .then((offer) => {
-      if (!offer.available || !Array.isArray(offer.tiers) || !offer.tiers.length) return;
+      if (!offer.available || !Array.isArray(offer.tiers) || !offer.tiers.length) {
+        status.textContent = 'Explore the hosted app with sample data. Paid plans are being prepared.';
+        return;
+      }
       const cards = offer.tiers.map((tier) => {
         const card = document.createElement('article');
         card.className = 'plan-card';
@@ -60,10 +68,6 @@
         ? 'Local hosted preview: sample data and simulated payments. No charges.'
         : 'Create an account to explore sample data. Subscribe when you are ready to track your own competitors.';
       document.getElementById('hosted-usage').hidden = false;
-      const signIn = document.getElementById('hosted-sign-in');
-      signIn.href = new URL('/sign-in', base).href;
-      signIn.hidden = false;
-      for (const link of hostedLinks) link.href = signup;
     })
     .catch(() => {
       status.textContent = local && !settings.appUrl

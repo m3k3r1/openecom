@@ -5,9 +5,6 @@ node_modules/
 # The database and stored media
 /data/
 
-# The landing page's real data set: real stores' texts and pictures stay out of the repository
-/landing/real/
-
 # Settings with secrets
 .env
 .env.*
