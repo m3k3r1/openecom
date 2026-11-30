@@ -79,7 +79,6 @@ export function createAgentToken(
   return { token: toSummary(row), secret };
 }
 
-/** The tokens of a workspace that are not revoked, the newest first. */
 export function listAgentTokens(db: Database, workspaceId: string): AgentTokenSummary[] {
   return db
     .select()
@@ -110,7 +109,6 @@ export interface AgentIdentity {
   tokenId: string;
   workspaceId: string;
   maySpend: boolean;
-  dailyCreditLimit: number | null;
 }
 
 /**
@@ -125,12 +123,7 @@ export function verifyAgentToken(db: Database, secret: string, now: number): Age
     .returning()
     .get();
   if (!row) return null;
-  return {
-    tokenId: row.id,
-    workspaceId: row.workspaceId,
-    maySpend: row.maySpend,
-    dailyCreditLimit: row.dailyCreditLimit,
-  };
+  return { tokenId: row.id, workspaceId: row.workspaceId, maySpend: row.maySpend };
 }
 
 /** Where a token that may spend stands against its daily limit. */

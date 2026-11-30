@@ -14,20 +14,21 @@
 // that send time is dropped and its events go out with the next one.
 
 import { and, eq, inArray, isNull, lt, ne, or } from 'drizzle-orm';
+import { HOUR_MS } from '../../shared/time';
 import type { DigestFailureKind } from '../../shared/types';
 import type { AppDeps } from '../app';
 import { writeTransaction } from '../db/client';
 import { decryptSecret, SecretDecryptError } from '../db/crypto';
 import { competitor, digestDelivery, digestSettings, workspace } from '../db/schema';
 import type { TickTask } from '../scheduler/scheduler';
-import { buildDigest, type Digest } from './build';
+import { buildDigest, type Digest, type DigestFrequency } from './build';
 import { renderEmail } from './email';
 import { postToSlack, renderSlack } from './slack';
 
 export type DigestChannel = 'email' | 'slack';
 
 /** How long after its send time a digest is still sent or tried again. */
-export const DIGEST_GRACE_MS = 3 * 60 * 60 * 1000;
+export const DIGEST_GRACE_MS = 3 * HOUR_MS;
 
 export type DigestDeps = Pick<AppDeps, 'db' | 'env' | 'sendMail'>;
 
@@ -40,7 +41,7 @@ export interface DigestOptions {
 interface Schedule {
   timeZone: string;
   sendHour: number;
-  frequency: 'daily' | 'weekly';
+  frequency: DigestFrequency;
   /** 1 is Monday and 7 is Sunday. */
   weekday: number;
 }

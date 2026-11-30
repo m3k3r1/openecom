@@ -5,6 +5,12 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { api, hasCode, problemMessage } from './api';
 
+/** The fewest characters a password may have. */
+export const MIN_PASSWORD_LENGTH = 8;
+
+/** What a form says about a shorter password, before it sends and when the sign-in service turns it down. */
+export const PASSWORD_TOO_SHORT = `The password is too short. Use at least ${MIN_PASSWORD_LENGTH} characters.`;
+
 export function signUp(input: { name: string; email: string; password: string }) {
   return api('/api/auth/sign-up/email', { body: input });
 }
@@ -31,7 +37,6 @@ export function sessionChanged(client: QueryClient): Promise<void> {
   return client.resetQueries();
 }
 
-/** The sentence to show when a request of the sign-in service failed. */
 export function sessionProblemMessage(error: unknown): string {
   if (hasCode(error, 'SIGN_UP_CLOSED')) {
     return 'This install already has its account, so sign-up is closed. Sign in with that account.';
@@ -40,7 +45,7 @@ export function sessionProblemMessage(error: unknown): string {
     return 'An account with this email address exists already. Sign in with it.';
   }
   if (hasCode(error, 'INVALID_EMAIL_OR_PASSWORD')) return 'The email address or the password is wrong.';
-  if (hasCode(error, 'PASSWORD_TOO_SHORT')) return 'The password is too short. Use at least 8 characters.';
+  if (hasCode(error, 'PASSWORD_TOO_SHORT')) return PASSWORD_TOO_SHORT;
   if (hasCode(error, 'PASSWORD_TOO_LONG')) return 'The password is too long.';
   if (hasCode(error, 'INVALID_EMAIL')) return 'Enter a valid email address.';
   if (hasCode(error, 'INVALID_TOKEN')) {

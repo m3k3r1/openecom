@@ -41,7 +41,6 @@ function requestedRange(header: string | undefined, size: number): ByteRange | '
   if (first === '' && last === '') return null;
 
   if (first === '') {
-    // The last so many bytes of the file.
     const length = Number(last);
     if (length === 0 || size === 0) return 'outside';
     return { start: Math.max(0, size - length), end: size - 1 };
@@ -75,7 +74,6 @@ export function mediaRoutes({ db, env }: Pick<AppDeps, 'db' | 'env'>) {
       // reading it as anything but that type, and from running anything in it.
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "sandbox; default-src 'none'",
-      // Tells a browser that it may ask for a part of the file.
       'Accept-Ranges': 'bytes',
     };
 

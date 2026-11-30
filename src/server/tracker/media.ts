@@ -24,7 +24,6 @@ export interface MediaAccess {
   fetch: typeof fetch;
   /** The addresses a host name resolves to. */
   lookup(hostname: string): Promise<string[]>;
-  /** The free bytes of the disk that holds `folder`. */
   freeBytes(folder: string): Promise<number>;
 }
 
@@ -217,7 +216,6 @@ export async function downloadMedia(access: MediaAccess, address: string, maxByt
     }
 
     const reader = response.body.getReader();
-    // Ends the transfer of a file that is not wanted after all.
     const stop = () => reader.cancel().catch(() => undefined);
     for (;;) {
       const { done, value } = await reader.read();
@@ -349,7 +347,6 @@ export function findWorkspaceMedia(
   return file ?? null;
 }
 
-/** The hashes of the files that the creatives of a competitor show. */
 export function mediaHashesOf(tx: Database, competitorId: string): string[] {
   return tx
     .selectDistinct({ hash: creativeMedia.mediaHash })

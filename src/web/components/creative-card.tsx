@@ -150,15 +150,13 @@ export function AvailabilityBadge({ state }: { state: ProductState }) {
   return shown ? <Badge variant={shown.variant}>{shown.label}</Badge> : null;
 }
 
-/** A price with its currency code, such as "USD 239.00". */
 export function Price({ amount, currency, className }: { amount: string; currency: string | null; className?: string }) {
   return <span className={cn('font-mono text-xs tabular-nums', className)}>{formatPrice(amount, currency)}</span>;
 }
 
 const LINK_CLASS = 'font-medium text-foreground underline-offset-4 hover:underline';
 
-/** A product in one line: its name as a link to the store, its price with the currency, and its availability. */
-export function ProductLine({ product }: { product: ProductSummary }) {
+function ProductLine({ product }: { product: ProductSummary }) {
   const href = safeHref(product.url);
   const name = productLabel(product);
   const priceRange =
@@ -203,7 +201,6 @@ function OtherLink({ link }: { link: CreativeLink }) {
   );
 }
 
-/** Where a creative leads: each product with its price and availability, and any other address as a plain link. */
 export function CreativeLinks({ creative, className }: { creative: CreativeSummary; className?: string }) {
   if (creative.links.length === 0) return null;
   return (
@@ -233,12 +230,10 @@ export function runSummary(creative: CreativeSummary, now: number): string {
   return `${started} · stopped ${formatDate(creative.stoppedAt)} · ran ${formatSpan(creative.startedAt, creative.stoppedAt)}`;
 }
 
-/** A live or a stopped creative, as a small badge with text. */
 export function CreativeStateBadge({ creative }: { creative: Pick<CreativeSummary, 'state'> }) {
   return creative.state === 'live' ? <Badge variant="success">Live</Badge> : <Badge variant="secondary">Stopped</Badge>;
 }
 
-/** One creative as a card for a grid: its image on top, then its text, its run and its products. */
 export function CreativeCard({
   creative,
   now,
@@ -279,7 +274,6 @@ export function CreativeCard({
   );
 }
 
-/** A small square still of a creative that opens its detail view. */
 export function CreativeThumbButton({
   creative,
   onOpen,

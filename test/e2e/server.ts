@@ -131,7 +131,7 @@ function instantClock(): QueueTime {
   };
 }
 
-/** What the fake knows at the start of every install. test/e2e/install.ts names the same pages for the tests. */
+/** What the fake knows at the start of every install. */
 function seed(fake: FakeVexqo): void {
   // The fixture page comes with the fake: five live and two stopped creatives
   // that lead to fixture-trail.example. Its products get prices here, so a

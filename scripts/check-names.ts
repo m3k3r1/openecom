@@ -58,7 +58,6 @@ function forbiddenParts(name: string): string[] {
   return [...new Set(splitName(name).filter((part) => FORBIDDEN_PARTS.has(part)))];
 }
 
-/** Returns the names that have a forbidden word part. */
 export function findViolations(names: CodeName[]): Violation[] {
   return names.flatMap((entry) => {
     const parts = forbiddenParts(entry.name);
@@ -70,7 +69,6 @@ export function findViolations(names: CodeName[]): Violation[] {
 // leaves out attributes that only end in one of these words, such as `data-id`.
 const ATTRIBUTE = /(?<![\w-])(id|className|class)=(?:\{\s*)?(["'`])([\s\S]*?)\2/g;
 
-/** Reads the element ids and class names written as string literals in a source file. */
 export function namesInSource(source: SourceText): CodeName[] {
   const names: CodeName[] = [];
   for (const [, attribute, , value = ''] of source.text.matchAll(ATTRIBUTE)) {

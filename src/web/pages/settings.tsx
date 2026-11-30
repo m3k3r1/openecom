@@ -1,17 +1,16 @@
-// The settings of the workspace, as a list of sections. Each section is a
-// component of its own that gets the settings and the app state. A part of
-// the app that has settings adds its section to `SECTIONS` below.
+// A part of the app that has settings adds its section to `SECTIONS` below.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { type ComponentType, type FormEvent, type ReactNode, useId, useMemo, useState } from 'react';
 import { dataSourceName, dataSourceUrl } from '../../shared/name';
-import type { AppStateResponse, CreditState, KeySavedResponse, SettingsResponse } from '../../shared/types';
+import type { CreditState, KeySavedResponse } from '../../shared/types';
 import { AgentTokensSection } from '../components/agent-tokens';
 import { DigestSettingsSection } from '../components/digest-settings';
-import { EmptyState, ErrorState } from '../components/empty-state';
+import { EmptyState, QueryErrorState } from '../components/empty-state';
 import { PageFrame, PageHeader, SectionHeader } from '../components/page-header';
-import { SettingRow } from '../components/setting-row';
+import { SaveRow, SettingRow } from '../components/setting-row';
+import type { SettingsSectionProps } from '../components/settings-section';
 import { ThemeChoice } from '../components/theme-choice';
 import { Badge, type BadgeVariant } from '../components/ui/badge';
 import { Button, buttonVariants } from '../components/ui/button';
@@ -20,6 +19,7 @@ import { FieldError, Label } from '../components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 import { Skeleton } from '../components/ui/skeleton';
 import { problemMessage } from '../lib/api';
+import { problemProps } from '../lib/field-problem';
 import { formatCredits } from '../lib/format';
 import {
   accountChanged,
@@ -30,12 +30,6 @@ import {
   settingsQuery,
   usageQuery,
 } from '../lib/queries';
-
-/** What a section of the settings page gets. */
-export interface SettingsSectionProps {
-  settings: SettingsResponse;
-  appState: AppStateResponse;
-}
 
 function timeZones(current: string): string[] {
   let zones: string[] = [];
@@ -114,16 +108,9 @@ function WorkspaceSection({ settings }: SettingsSectionProps) {
           </Select>
         </SettingRow>
         {problem ? <FieldError>{problem}</FieldError> : null}
-        <div className="flex items-center justify-end gap-3">
-          {saved && !changed ? (
-            <span role="status" className="text-sm text-muted-foreground">
-              Saved
-            </span>
-          ) : null}
-          <Button type="submit" variant="outline" pending={pending} disabled={!changed || name.trim() === ''}>
-            Save workspace
-          </Button>
-        </div>
+        <SaveRow saved={saved} changed={changed} pending={pending} disabled={name.trim() === ''}>
+          Save workspace
+        </SaveRow>
       </form>
     </section>
   );
@@ -236,8 +223,7 @@ function KeySection({ settings, appState }: SettingsSectionProps) {
               placeholder="Paste the key"
               autoComplete="off"
               spellCheck={false}
-              aria-invalid={problem ? true : undefined}
-              aria-describedby={problem ? problemId : undefined}
+              {...problemProps(Boolean(problem), problemId)}
               className="w-64 max-w-full font-mono"
             />
             <Button type="submit" pending={pending === 'save'} disabled={key.trim() === ''}>
@@ -281,9 +267,8 @@ function AppearanceSection() {
 }
 
 /**
- * The sections of the page, in the order they show. A part of the app that
- * has settings of its own, such as the digests or the agent tokens, adds its
- * component here.
+ * A part of the app that has settings of its own, such as the digests or the
+ * agent tokens, adds its component here.
  */
 const SECTIONS: { id: string; Section: ComponentType<SettingsSectionProps> }[] = [
   { id: 'workspace', Section: WorkspaceSection },
@@ -329,14 +314,7 @@ export function SettingsPage() {
       />
     );
   } else if (!settings.data) {
-    body = (
-      <ErrorState
-        title="The settings could not be loaded"
-        message={problemMessage(settings.error)}
-        onRetry={() => void settings.refetch()}
-        isRetrying={settings.isFetching}
-      />
-    );
+    body = <QueryErrorState title="The settings could not be loaded" query={settings} />;
   } else {
     const props: SettingsSectionProps = { settings: settings.data, appState: appState.data };
     body = SECTIONS.map(({ id, Section }) => <Section key={id} {...props} />);

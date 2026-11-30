@@ -1,6 +1,4 @@
-// The scheduler runs inside the server. Once a minute it ticks, and a tick
-// runs every task it was given: today the refreshes that are due and the look
-// at the accounts of stopped workspaces.
+// The scheduler runs inside the server.
 //
 // A competitor is run by one run at a time. A tick claims a competitor by
 // setting a lease on it, and `runRefresh` frees the lease when the run is
@@ -12,6 +10,7 @@
 // its own for the same key, and together they would pass the account's limits.
 
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, lte } from 'drizzle-orm';
+import { HOUR_MS, MINUTE_MS } from '../../shared/time';
 import type { AppDeps } from '../app';
 import { runActorOf } from '../auth/tokens';
 import { type Database, writeTransaction } from '../db/client';
@@ -21,15 +20,14 @@ import type { RequestQueue } from '../vexqo/queue';
 import type { Actor } from '../vexqo/types';
 import { accountFailed, recheckStoppedAccounts } from './credit-state';
 
-const TICK_MS = 60 * 1000;
-const HOUR_MS = 60 * 60 * 1000;
+const TICK_MS = MINUTE_MS;
 
 /**
  * How long a claim holds without being renewed. It has to outlast the gap
  * between two ticks by a wide margin, and it is the longest an interrupted
  * run waits before a tick takes it up again.
  */
-export const LEASE_MS = 15 * 60 * 1000;
+export const LEASE_MS = 15 * MINUTE_MS;
 
 /** One kind of work a tick does. A part of the server that has work to do on a schedule makes one. */
 export interface TickTask {

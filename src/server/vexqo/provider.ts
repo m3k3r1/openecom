@@ -1,6 +1,4 @@
-// The one way the server gets a Vexqo client. A route, the scheduler and an
-// agent tool all ask here, so they agree on which key a workspace uses, share
-// that key's queue, and leave a usage row for every request.
+// The one way the server gets a Vexqo client.
 
 import { eq } from 'drizzle-orm';
 import type { Database } from '../db/client';
@@ -150,7 +148,7 @@ function onServerKey(client: VexqoClient, hosted: HostedKeyRules, time: QueueTim
     const outOfCredits = error instanceof OutOfCreditsError;
     if (!(error instanceof KeyRefusedError || outOfCredits) || error.status === null) return error;
     hosted.serverAccount.failed(
-      { kind: outOfCredits ? 'out_of_credits' : 'key_refused', creditsNeeded: outOfCredits ? error.needed : null },
+      { kind: error.kind, creditsNeeded: outOfCredits ? error.needed : null },
       time.now(),
     );
     return new ProviderUnavailableError(error.requestId);
@@ -202,14 +200,21 @@ export function createVexqoProvider(options: VexqoProviderOptions): VexqoProvide
     return stored?.key ? decryptSecret(stored.key, env.APP_SECRET) : null;
   }
 
-  function clientOn(apiKey: string, context: RequestContext): VexqoClient {
-    const guards = (options.guards ?? []).flatMap((factory) => factory(context) ?? []);
-    return createVexqoClient({
+  /** What every client on a key is made with, whoever it is for. */
+  function onKey(apiKey: string) {
+    return {
       apiUrl: env.VEXQO_API_URL,
       apiKey,
       queue: queues.forKey(apiKey),
       fetch: options.fetch,
       time: options.time,
+    };
+  }
+
+  function clientOn(apiKey: string, context: RequestContext): VexqoClient {
+    const guards = (options.guards ?? []).flatMap((factory) => factory(context) ?? []);
+    return createVexqoClient({
+      ...onKey(apiKey),
       guard: composeGuards(guards),
       recordUsage: (entry) => recordUsage(db, entry),
     });
@@ -232,13 +237,7 @@ export function createVexqoProvider(options: VexqoProviderOptions): VexqoProvide
     async readServerAccount() {
       const apiKey = env.VEXQO_API_KEY;
       if (!apiKey) throw new Error('The server has no API key of its own to read the account of');
-      const client = createVexqoClient({
-        apiUrl: env.VEXQO_API_URL,
-        apiKey,
-        queue: queues.forKey(apiKey),
-        fetch: options.fetch,
-        time: options.time,
-      });
+      const client = createVexqoClient(onKey(apiKey));
       // With no guard and no usage ledger on the client, the context is never read.
       return client.readAccount({ workspaceId: '', actor: { kind: 'schedule' } });
     },

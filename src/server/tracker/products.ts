@@ -11,6 +11,7 @@
 // observation of a product, and the first in a new currency, write no event.
 
 import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { WEEK_MS } from '../../shared/time';
 import type { ProductSummary, TrackedProduct } from '../../shared/types';
 import { type Database, writeTransaction } from '../db/client';
 import { competitor, creative, creativeLink, priceObservation, product } from '../db/schema';
@@ -19,12 +20,11 @@ import type { ProductRead, ShopifyProduct } from '../vexqo/types';
 import type { Sighting } from './creatives';
 import { recordProductEvent } from './events';
 import { productAddress } from './links';
+import { ownsCompetitor, stillRunning } from './queries';
 import type { StageContext } from './refresh';
 
 type CompetitorRow = typeof competitor.$inferSelect;
 type ProductRow = typeof product.$inferSelect;
-
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 // A store counts as not on Shopify once this many of its product addresses
 // answered as no Shopify product, while none of its products was ever read.
@@ -53,7 +53,7 @@ function linkProducts(tx: Database, tracked: Pick<CompetitorRow, 'id' | 'workspa
   const running = tx
     .select({ id: creative.id })
     .from(creative)
-    .where(and(eq(creative.competitorId, tracked.id), ne(creative.state, 'stopped')));
+    .where(and(eq(creative.competitorId, tracked.id), stillRunning));
   const unlinked = and(
     eq(creativeLink.kind, 'product'),
     isNull(creativeLink.productId),
@@ -91,7 +91,7 @@ function dueProducts(db: Database, competitorId: string): ProductRow[] {
     .select({ productId: creativeLink.productId })
     .from(creativeLink)
     .innerJoin(creative, eq(creative.id, creativeLink.creativeId))
-    .where(and(eq(creative.competitorId, competitorId), ne(creative.state, 'stopped')));
+    .where(and(eq(creative.competitorId, competitorId), stillRunning));
   return db
     .select()
     .from(product)
@@ -340,12 +340,7 @@ export function productSummary(row: ProductRow): ProductSummary {
  * has no competitor with this id.
  */
 export function listProducts(db: Database, workspaceId: string, competitorId: string): TrackedProduct[] | null {
-  const owned = db
-    .select({ id: competitor.id })
-    .from(competitor)
-    .where(and(eq(competitor.workspaceId, workspaceId), eq(competitor.id, competitorId)))
-    .get();
-  if (!owned) return null;
+  if (!ownsCompetitor(db, workspaceId, competitorId)) return null;
 
   const liveCreatives = sql<number>`count(distinct case when ${creative.state} <> 'stopped' then ${creative.id} end)`;
   return db

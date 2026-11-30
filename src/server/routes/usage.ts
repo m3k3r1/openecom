@@ -3,20 +3,21 @@
 // which has a row for every request. The estimates are worked out from what
 // the app holds about each competitor now.
 
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
+import { DAY_MS, startOfUtcDay } from '../../shared/time';
 import type { CompetitorCost, UsageResponse } from '../../shared/types';
 import type { AppDeps } from '../app';
 import { type AppEnv, currentWorkspaceId, requireSession } from '../auth/workspace';
 import type { Database } from '../db/client';
 import { competitor, creative, creativeLink } from '../db/schema';
+import { stillRunning } from '../tracker/queries';
 import { estimateCredits } from '../usage/estimate';
 import { creditsByCompetitorAndDay } from '../usage/ledger';
 import { VexqoError } from '../vexqo/errors';
 import type { RequestContext, VexqoAccount } from '../vexqo/types';
 import { answerProblems, RequestProblem } from './problems';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_DAYS = 30;
 const MAX_DAYS = 366;
 
@@ -40,8 +41,7 @@ function competitorCosts(
     })
     .from(creative)
     .leftJoin(creativeLink, eq(creativeLink.creativeId, creative.id))
-    // A creative that waits for its lookup has no confirmed stop, so it still counts as running.
-    .where(and(eq(creative.workspaceId, workspaceId), ne(creative.state, 'stopped')))
+    .where(and(eq(creative.workspaceId, workspaceId), stillRunning))
     .groupBy(creative.competitorId)
     .all();
   const countsOf = new Map(counts.map((row) => [row.competitorId, row]));
@@ -101,7 +101,7 @@ export function usageRoutes({ db, vexqo }: Pick<AppDeps, 'db' | 'vexqo'>) {
     }
     // The ledger counts a day from midnight to midnight UTC. The days asked
     // for are today so far and the whole days before it.
-    const since = (Math.floor(Date.now() / DAY_MS) - (days - 1)) * DAY_MS;
+    const since = startOfUtcDay(Date.now()) - (days - 1) * DAY_MS;
 
     const account = await accountOf(workspaceId);
     return c.json({

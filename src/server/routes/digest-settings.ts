@@ -14,6 +14,7 @@ import { type AppEnv, currentWorkspaceId, requireSession } from '../auth/workspa
 import { writeTransaction } from '../db/client';
 import { decryptSecret, encryptSecret, maskSecret, SecretDecryptError } from '../db/crypto';
 import { digestDelivery, digestSettings, workspace } from '../db/schema';
+import type { DigestChannel } from '../digest/deliver';
 import { answerProblems, RequestProblem, readBody } from './problems';
 
 /** Every incoming webhook of Slack starts like this. Nothing else is stored as a webhook. */
@@ -61,7 +62,7 @@ export function digestSettingsRoutes({ db, env, sendMail }: Pick<AppDeps, 'db' |
 
   routes.onError(answerProblems());
 
-  function lastDelivery(workspaceId: string, channel: 'email' | 'slack'): DigestChannelDelivery | null {
+  function lastDelivery(workspaceId: string, channel: DigestChannel): DigestChannelDelivery | null {
     const row = db
       .select()
       .from(digestDelivery)

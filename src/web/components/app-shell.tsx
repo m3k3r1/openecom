@@ -208,7 +208,6 @@ function SidebarContents({ onNavigate }: { onNavigate: () => void }) {
   );
 }
 
-/** The frame of a page of the app. The page goes in as its child. */
 export function AppShell({ children }: { children: ReactNode }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const closeDrawer = () => setDrawerOpen(false);

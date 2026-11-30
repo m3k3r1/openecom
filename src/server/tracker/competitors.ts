@@ -1,38 +1,26 @@
-// The watchlist: previewing a competitor before it is added, adding it, and
-// changing or removing it afterwards. Every function takes the workspace id
-// and filters by it, so a competitor of another workspace is never found.
+// The watchlist: adding a competitor, and changing or removing it afterwards.
+// Every function takes the workspace id and filters by it, so a competitor of
+// another workspace is never found. The lookup before adding is in preview.ts.
 //
 // Adding loads nothing. It marks the first load as due, and the refresh
 // picks the competitor up from there.
 
-import { and, asc, count, desc, eq, gte, inArray, isNull, ne, sql } from 'drizzle-orm';
-import { dataSourceName } from '../../shared/name';
+import { and, asc, count, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { WEEK_MS } from '../../shared/time';
 import type {
   ApiErrorCode,
   CompetitorDetail,
-  CompetitorPreview,
   CompetitorSummary,
   CreativePreview,
-  PageSummary,
   StaleReason,
   WeekCounts,
 } from '../../shared/types';
 import { type Database, writeTransaction } from '../db/client';
 import { competitor, creative, refreshRun, timelineEvent } from '../db/schema';
-import { estimateCredits } from '../usage/estimate';
-import type { VexqoProvider } from '../vexqo/provider';
-import type { Actor, RequestContext } from '../vexqo/types';
 import { creativeSummaries } from './creatives';
-import {
-  brandWord,
-  countProductLinks,
-  mostLinkedDomain,
-  normaliseStoreAddress,
-  pageLinkingTo,
-  pageWithProfile,
-  parsePageReference,
-} from './matching';
+import { normaliseStoreAddress } from './matching';
 import { deleteMediaFiles, forgetUnusedMedia, mediaHashesOf } from './media';
+import { stillRunning } from './queries';
 
 /** How often a new competitor is refreshed. The preview estimates a month at this interval. */
 export const DEFAULT_REFRESH_INTERVAL_HOURS = 24;
@@ -40,15 +28,8 @@ export const DEFAULT_REFRESH_INTERVAL_HOURS = 24;
 // A competitor is stale once this many runs in a row did not end complete.
 const STALE_AFTER_RUNS = 2;
 
-// The watchlist counts what happened in this much time before it is read.
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
 // A competitor on the watchlist comes with this many of its newest running creatives.
 const NEWEST_CREATIVES = 5;
-
-// The preview reads this many live creatives. They show the page's name, the
-// store it links to and a sample of its products, for 3 credits.
-const PREVIEW_LIVE_CREATIVES = 30;
 
 /** The reasons this file turns a request down. Each is a code of the API. */
 export type CompetitorErrorCode = Extract<
@@ -75,13 +56,17 @@ export class CompetitorError extends Error {
 
 type CompetitorRow = typeof competitor.$inferSelect;
 
+function isStale(row: Pick<CompetitorRow, 'state' | 'missedRuns'>): boolean {
+  return row.state === 'active' && row.missedRuns >= STALE_AFTER_RUNS;
+}
+
 /**
  * Why a competitor is stale, or null when it is not. A paused competitor is
  * never stale, because nobody expects it to be up to date. The reason is how
  * the last of the runs that did not end complete ended.
  */
 function staleReasonOf(db: Database, row: CompetitorRow): StaleReason | null {
-  if (row.state !== 'active' || row.missedRuns < STALE_AFTER_RUNS) return null;
+  if (!isStale(row)) return null;
   const last = db
     .select({ state: refreshRun.state })
     .from(refreshRun)
@@ -91,12 +76,6 @@ function staleReasonOf(db: Database, row: CompetitorRow): StaleReason | null {
     .get();
   return last?.state === 'partial' ? 'incomplete' : 'failed';
 }
-
-/**
- * A creative that waits for its lookup has no confirmed stop, so it counts
- * as running here, as it does in the list of live creatives.
- */
-const stillRunning = ne(creative.state, 'stopped');
 
 /**
  * What the refreshes found for a competitor in the 7 days before `now`, by
@@ -162,7 +141,6 @@ function toSummary(db: Database, row: CompetitorRow, now: number): CompetitorSum
     staleReason,
     firstLoadDone: row.firstLoadDone,
     createdAt: row.createdAt,
-    // A competitor in the database is always a workspace's own.
     isSample: false,
     liveCreatives: live?.creatives ?? 0,
     lastWeek: weekCountsOf(db, row.id, now),
@@ -188,7 +166,7 @@ function findRow(db: Database, workspaceId: string, id: string): CompetitorRow |
     .get();
 }
 
-function findByPage(db: Database, workspaceId: string, pageId: string): CompetitorRow | undefined {
+export function findByPage(db: Database, workspaceId: string, pageId: string): CompetitorRow | undefined {
   return db
     .select()
     .from(competitor)
@@ -207,7 +185,7 @@ function findByStoreAlone(db: Database, workspaceId: string, storeDomain: string
     .get();
 }
 
-function storeDomainOf(address: string): string {
+export function storeDomainOf(address: string): string {
   const domain = normaliseStoreAddress(address);
   if (domain === null) {
     throw new CompetitorError(
@@ -236,170 +214,41 @@ export function listCompetitors(db: Database, workspaceId: string, now: number):
     .map((row) => toSummary(db, row, now));
 }
 
+/** A stale competitor, with what a digest says about it. */
+export interface StaleCompetitor {
+  id: string;
+  name: string;
+  lastSuccessAt: number | null;
+  /** The send time of the last digest that told about it. Null when none has. */
+  staleNotifiedAt: number | null;
+}
+
+/**
+ * The stale competitors of a workspace, in the order of the watchlist and by
+ * the rule of the watchlist, so a digest and the watchlist agree.
+ */
+export function listStaleCompetitors(db: Database, workspaceId: string): StaleCompetitor[] {
+  return db
+    .select({
+      id: competitor.id,
+      name: competitor.name,
+      lastSuccessAt: competitor.lastSuccessAt,
+      staleNotifiedAt: competitor.staleNotifiedAt,
+      state: competitor.state,
+      missedRuns: competitor.missedRuns,
+    })
+    .from(competitor)
+    .where(eq(competitor.workspaceId, workspaceId))
+    .orderBy(sql`lower(${competitor.name})`, competitor.createdAt)
+    .all()
+    .filter(isStale)
+    .map(({ id, name, lastSuccessAt, staleNotifiedAt }) => ({ id, name, lastSuccessAt, staleNotifiedAt }));
+}
+
 /** One competitor of a workspace as it reads at `now`, or null when the workspace has none with this id. */
 export function getCompetitor(db: Database, workspaceId: string, id: string, now: number): CompetitorDetail | null {
   const row = findRow(db, workspaceId, id);
   return row ? toDetail(db, row, now) : null;
-}
-
-export interface PreviewInput {
-  /** The store's address, in any form a person would type it. */
-  store?: string;
-  /** The page as its numeric id, the address of its Ad Library page, or its facebook.com address. */
-  page?: string;
-  /** A two-letter country code in upper case, or `ALL`. */
-  country: string;
-  loadStoppedCreatives: boolean;
-}
-
-/**
- * Looks a competitor up before it is added, and saves nothing. From a store
- * address alone it proposes the page, from a page alone the store, and for a
- * page it counts the creatives and estimates the cost.
- *
- * It costs credits: 3 for the live creatives it reads, 1 for the total of the
- * stopped ones when that load is on, and up to 3 for the one search that a
- * store address alone or a facebook.com address needs. Each request is
- * recorded under `actor`.
- *
- * The balance it warns by is the one the account read gives. On a hosted
- * server that sells subscriptions, that is the workspace's own balance in
- * credits, and not the balance of the server's account.
- *
- * Throws a `CompetitorError` for input the user can put right, and the
- * client's own errors, such as `OutOfCreditsError`, for a request that failed.
- */
-export async function previewCompetitor(
-  vexqo: VexqoProvider,
-  workspaceId: string,
-  input: PreviewInput,
-  actor: Actor,
-): Promise<CompetitorPreview> {
-  const { country, loadStoppedCreatives } = input;
-  const storeDomain = input.store === undefined ? null : storeDomainOf(input.store);
-  const reference = input.page === undefined ? null : parsePageReference(input.page);
-
-  if (input.page !== undefined && reference === null) {
-    throw new CompetitorError(
-      'PAGE_NOT_FOUND',
-      'The page could not be read from that. Give its numeric id, the address of its Ad Library page, ' +
-        'or its facebook.com address.',
-    );
-  }
-  if (reference === null && storeDomain === null) {
-    throw new CompetitorError('NOTHING_TO_MATCH', 'Give a store address, a page, or both.');
-  }
-
-  const context: RequestContext = { workspaceId, actor };
-  const provided = vexqo.clientFor(context);
-  if (!provided.ok) {
-    throw provided.reason === 'not_subscribed'
-      ? new CompetitorError('SUBSCRIPTION_REQUIRED', 'Looking a competitor up needs an active subscription.')
-      : new CompetitorError('KEY_MISSING', `No ${dataSourceName} API key is set, so nothing can be looked up.`);
-  }
-  const { client } = provided;
-
-  let page: PageSummary | null = null;
-  let proposed: CompetitorPreview['proposed'] = null;
-
-  if (reference?.kind === 'id') {
-    page = { id: reference.pageId, name: null, profileUrl: null };
-  } else if (reference?.kind === 'profile') {
-    // A profile address does not carry the page's id. One search by the name
-    // in the address finds creatives of the page, and with them its id.
-    const { pathName } = reference;
-    const found = pathName === null ? null : await client.searchCreatives({ query: pathName, country }, context);
-    page = found && pageWithProfile(found.creatives, reference.address);
-    if (!page) {
-      throw new CompetitorError(
-        'PAGE_NOT_FOUND',
-        'No page was found for that facebook.com address. Give the address of its Ad Library page instead.',
-      );
-    }
-  } else if (storeDomain !== null) {
-    const found = await client.searchCreatives({ query: brandWord(storeDomain), country }, context);
-    page = pageLinkingTo(found.creatives, storeDomain);
-    if (page) proposed = 'page';
-  }
-
-  if (!page) {
-    return {
-      page: null,
-      storeDomain,
-      proposed: null,
-      country,
-      loadStoppedCreatives,
-      liveCreatives: null,
-      stoppedCreatives: null,
-      estimate: null,
-      balanceWarning: null,
-    };
-  }
-
-  const live = await client.readPageCreatives(
-    { pageId: page.id, state: 'live', country, max: PREVIEW_LIVE_CREATIVES },
-    context,
-  );
-  // One stopped creative is enough: the answer carries the total of the list.
-  const stopped = loadStoppedCreatives
-    ? await client.readPageCreatives({ pageId: page.id, state: 'stopped', country, max: 1 }, context)
-    : null;
-
-  const read = [...live.creatives, ...(stopped?.creatives ?? [])];
-  const named = read.find((creative) => creative.pageName !== null);
-  const withProfile = read.find((creative) => creative.pageProfileUrl !== null);
-  page = {
-    id: page.id,
-    name: page.name ?? named?.pageName ?? null,
-    profileUrl: page.profileUrl ?? withProfile?.pageProfileUrl ?? null,
-  };
-
-  let store = storeDomain;
-  if (store === null) {
-    store = mostLinkedDomain(read);
-    if (store !== null) proposed = 'store';
-  }
-
-  const liveTotal = Math.max(live.totalResults ?? 0, live.creatives.length);
-  const stoppedTotal = stopped && Math.max(stopped.totalResults ?? 0, stopped.creatives.length);
-  // The products are counted on the creatives that were read, and the rest of
-  // the page is taken to link to products at the same rate.
-  const products =
-    live.creatives.length === 0
-      ? 0
-      : Math.ceil((countProductLinks(live.creatives) * liveTotal) / live.creatives.length);
-
-  // The account is read last, so the balance is the one left after the reads above.
-  const account = await client.readAccount(context);
-  const estimate = estimateCredits({
-    liveCreatives: liveTotal,
-    stoppedCreatives: stoppedTotal ?? 0,
-    products,
-    loadStoppedCreatives,
-    refreshIntervalHours: DEFAULT_REFRESH_INTERVAL_HOURS,
-    creditCosts: account.creditCosts,
-  });
-
-  return {
-    page,
-    storeDomain: store,
-    proposed,
-    country,
-    loadStoppedCreatives,
-    liveCreatives: liveTotal,
-    stoppedCreatives: stoppedTotal,
-    estimate: {
-      perRun: estimate.perRun,
-      firstLoad: estimate.firstLoad,
-      perMonth: estimate.perMonth,
-      products,
-      refreshIntervalHours: DEFAULT_REFRESH_INTERVAL_HOURS,
-    },
-    balanceWarning:
-      account.balance !== null && account.balance < estimate.firstLoad
-        ? { balance: account.balance, firstLoad: estimate.firstLoad }
-        : null,
-  };
 }
 
 export interface NewCompetitor {

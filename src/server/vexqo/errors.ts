@@ -42,6 +42,8 @@ export class VexqoError extends Error {
 
 /** The key is missing, unknown or revoked (401), or its account is suspended (403). */
 export class KeyRefusedError extends VexqoError {
+  declare readonly kind: 'key_refused';
+
   constructor(details: VexqoErrorDetails = {}) {
     super('The data source refused the API key', details, 'key_refused');
   }
@@ -52,6 +54,7 @@ export class KeyRefusedError extends VexqoError {
  * source compares the balance with that largest cost, not with the final charge.
  */
 export class OutOfCreditsError extends VexqoError {
+  declare readonly kind: 'out_of_credits';
   /** The credits the request could cost at most. Null when the answer did not say. */
   readonly needed: number | null;
   /** The credits the account has left. Null when the answer did not say. */

@@ -11,7 +11,7 @@ import type { AppStateResponse } from '../../shared/types';
 import type { NoticeAction } from './app-notice';
 
 /** What the server said about a request it turned down. */
-export interface RefusedRequest {
+interface RefusedRequest {
   /** The stable code of the answer. */
   code: string;
   /** With a shortage of credits: what the request could cost, and what the account has, in credits. */
@@ -28,6 +28,14 @@ export interface Refusal {
   action: Extract<NoticeAction, { kind: 'page' }> | null;
   /** Whether asking again by hand makes sense. False when the account has to act or to wait first. */
   canRetry: boolean;
+}
+
+/**
+ * Where credits are bought, or null. They are bought at the data source only
+ * for a key of the user's own, so only a self-hosted install has the address.
+ */
+export function buyCreditsUrlOf(appState: AppStateResponse | undefined): string | null {
+  return appState?.mode === 'selfhost' ? (appState.workspace?.buyCreditsUrl ?? null) : null;
 }
 
 const DONE = { search: 'searched', lookup: 'looked up' } as const;

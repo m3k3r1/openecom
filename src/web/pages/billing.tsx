@@ -18,8 +18,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
+import { centsToMicros } from '../../shared/money';
 import type { BillingStateResponse, BillingTierOffer, TopupOffer } from '../../shared/types';
-import { ErrorState } from '../components/empty-state';
+import { QueryErrorState } from '../components/empty-state';
 import { NotFoundPage } from '../components/not-found';
 import { PageFrame, PageHeader, SectionHeader } from '../components/page-header';
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
@@ -27,7 +28,7 @@ import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Skeleton } from '../components/ui/skeleton';
 import { Spinner } from '../components/ui/spinner';
-import { hasCode, problemMessage } from '../lib/api';
+import { hasCode } from '../lib/api';
 import {
   billingProblemMessage,
   billingQuery,
@@ -53,7 +54,13 @@ const CONFIRM_POLL_MS = 2000;
 // After this long the page stops asking by itself and says that the payment is still on its way.
 const CONFIRM_LIMIT_MS = 2 * 60 * 1000;
 
-const MICROS_PER_CENT = 10_000;
+/** What is on its way to the payment provider: the pages for the plan, or the checkout of one tier or one top-up. */
+type Leaving = { kind: 'portal' } | { kind: PendingCheckout['kind']; id: string };
+
+function addressFor(leaving: Leaving): Promise<string> {
+  if (leaving.kind === 'portal') return openCustomerPortal();
+  return leaving.kind === 'subscription' ? startSubscriptionCheckout(leaving.id) : startTopupCheckout(leaving.id);
+}
 
 /** "about 3,188 credits" for an amount at the rate. Null for no amount, and when a credit costs nothing. */
 function inCredits(micros: number, rate: number): string | null {
@@ -157,7 +164,7 @@ function TierCard({
         <h3 className="text-base leading-snug font-semibold">{tier.name}</h3>
         <p className="flex items-baseline gap-1.5">
           <span data-slot="tier-price" className="text-2xl font-semibold tabular-nums">
-            {formatDollars(tier.monthlyPriceCents * MICROS_PER_CENT)}
+            {formatDollars(centsToMicros(tier.monthlyPriceCents))}
           </span>
           <span className="text-muted-foreground">a month</span>
         </p>
@@ -196,8 +203,8 @@ function TopupRow({
   blockedReason: string | null;
   onBuy: () => void;
 }) {
-  const amount = formatDollars(topup.amountCents * MICROS_PER_CENT);
-  const credits = inCredits(topup.amountCents * MICROS_PER_CENT, rate);
+  const amount = formatDollars(centsToMicros(topup.amountCents));
+  const credits = inCredits(centsToMicros(topup.amountCents), rate);
   return (
     <li data-slot="billing-topup" data-topup={topup.id} className="flex items-center justify-between gap-4 px-4 py-3">
       <div className="min-w-0">
@@ -240,8 +247,8 @@ function Regions({
 }: {
   billing: BillingStateResponse;
   /** The action that is on its way to the payment provider, or null. */
-  busy: string | null;
-  onLeave: (what: string, start: () => Promise<string>, remember?: PendingCheckout['kind']) => void;
+  busy: Leaving | null;
+  onLeave: (leaving: Leaving) => void;
 }) {
   const { subscriptionState, tiers, topups, rateMicrosPerCredit: rate } = billing;
   const active = subscriptionState === 'active';
@@ -267,7 +274,7 @@ function Regions({
               </p>
               {tier ? (
                 <p className="text-muted-foreground">
-                  {formatDollars(tier.monthlyPriceCents * MICROS_PER_CENT)} a month, with{' '}
+                  {formatDollars(centsToMicros(tier.monthlyPriceCents))} a month, with{' '}
                   {formatDollars(tier.includedUsageMicros)} of usage included.
                 </p>
               ) : null}
@@ -275,7 +282,12 @@ function Regions({
                 Change or cancel the plan, and see your invoices, on the pages of the payment provider.
               </p>
             </div>
-            <Button variant="outline" pending={busy === 'portal'} disabled={busy !== null} onClick={() => onLeave('portal', openCustomerPortal)}>
+            <Button
+              variant="outline"
+              pending={busy?.kind === 'portal'}
+              disabled={busy !== null}
+              onClick={() => onLeave({ kind: 'portal' })}
+            >
               Manage subscription
             </Button>
           </div>
@@ -301,11 +313,9 @@ function Regions({
                 key={offer.id}
                 tier={offer}
                 rate={rate}
-                busy={busy === `tier:${offer.id}`}
+                busy={busy?.kind === 'subscription' && busy.id === offer.id}
                 disabled={busy !== null}
-                onSubscribe={() =>
-                  onLeave(`tier:${offer.id}`, () => startSubscriptionCheckout(offer.id), 'subscription')
-                }
+                onSubscribe={() => onLeave({ kind: 'subscription', id: offer.id })}
               />
             ))}
           </div>
@@ -364,10 +374,10 @@ function Regions({
                 key={offer.id}
                 topup={offer}
                 rate={rate}
-                busy={busy === `topup:${offer.id}`}
+                busy={busy?.kind === 'topup' && busy.id === offer.id}
                 disabled={busy !== null}
                 blockedReason={active ? null : 'A top-up needs an active subscription.'}
-                onBuy={() => onLeave(`topup:${offer.id}`, () => startTopupCheckout(offer.id), 'topup')}
+                onBuy={() => onLeave({ kind: 'topup', id: offer.id })}
               />
             ))}
           </ul>
@@ -387,7 +397,7 @@ function Billing() {
   const [notice, setNotice] = useState<ReturnNotice | null>(
     checkout === 'success' ? { kind: 'confirming' } : checkout === 'cancelled' ? { kind: 'cancelled' } : null,
   );
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<Leaving | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   const confirming = notice?.kind === 'confirming';
@@ -427,12 +437,13 @@ function Billing() {
   }, []);
 
   /** Asks the server for an address at the payment provider and sends the browser there. */
-  async function leave(what: string, start: () => Promise<string>, remember?: PendingCheckout['kind']) {
-    setBusy(what);
+  async function leave(leaving: Leaving) {
+    setBusy(leaving);
     setProblem(null);
     try {
-      const address = await start();
-      if (remember && billing.data) rememberCheckout(remember, billing.data);
+      const address = await addressFor(leaving);
+      // Only a checkout comes back to this page with a payment to wait for.
+      if (leaving.kind !== 'portal' && billing.data) rememberCheckout(leaving.kind, billing.data);
       // The button stays busy: the browser is on its way out.
       window.location.assign(address);
     } catch (error) {
@@ -449,16 +460,9 @@ function Billing() {
   if (billing.isPending) {
     body = <LoadingBilling />;
   } else if (!billing.data) {
-    body = (
-      <ErrorState
-        title="The billing page could not be loaded"
-        message={problemMessage(billing.error)}
-        onRetry={() => void billing.refetch()}
-        isRetrying={billing.isFetching}
-      />
-    );
+    body = <QueryErrorState title="The billing page could not be loaded" query={billing} />;
   } else {
-    body = <Regions billing={billing.data} busy={busy} onLeave={(...call) => void leave(...call)} />;
+    body = <Regions billing={billing.data} busy={busy} onLeave={(leaving) => void leave(leaving)} />;
   }
 
   return (

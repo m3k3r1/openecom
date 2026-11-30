@@ -14,6 +14,18 @@ export function AuthInput({ className, ...props }: ComponentProps<typeof Input>)
   return <Input className={cn('border-foreground/20 bg-card text-base md:text-base', className)} {...props} />;
 }
 
+/** A field of these pages with its name. The name is for a screen reader alone, since the placeholder shows it. */
+export function AuthField({ label, ...props }: ComponentProps<typeof AuthInput> & { label: string }) {
+  return (
+    <div>
+      <label htmlFor={props.id} className="sr-only">
+        {label}
+      </label>
+      <AuthInput {...props} />
+    </div>
+  );
+}
+
 /** The button that sends a form of these pages: soft grey, the full width. */
 export function AuthSubmit({ className, ...props }: ComponentProps<typeof Button>) {
   return (
@@ -40,7 +52,7 @@ export function AuthCard({
 }: {
   title: string;
   helperText?: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
   footer?: ReactNode;
 }) {
   return (

@@ -46,6 +46,11 @@ export interface ClassifiedLink {
   kind: LinkKind;
 }
 
+/** The domain a host name is on, in lower case and with no `www.`. */
+function domainOfHost(hostname: string): string {
+  return hostname.toLowerCase().replace(/^www\./, '');
+}
+
 function isTracking(parameter: string): boolean {
   const name = parameter.toLowerCase();
   return name.startsWith(TRACKING_PREFIX) || TRACKING_PARAMETERS.has(name);
@@ -80,7 +85,7 @@ export function normaliseDestination(address: string): string | null {
  */
 export function classifyDestination(url: string, storeDomain: string | null): LinkKind {
   const { hostname, pathname } = new URL(url);
-  const domain = hostname.toLowerCase().replace(/^www\./, '');
+  const domain = domainOfHost(hostname);
   if (storeDomain !== null && domain !== storeDomain && !domain.endsWith(`.${storeDomain}`)) return 'other_store';
   return PRODUCT_PATH.test(pathname) ? 'product' : 'not_product';
 }
@@ -111,7 +116,7 @@ export function productAddress(url: string): ProductAddress | null {
   if (handle === undefined) return null;
   return {
     url: `${protocol}//${host}${language}/products/${handle}`,
-    storeDomain: hostname.toLowerCase().replace(/^www\./, ''),
+    storeDomain: domainOfHost(hostname),
     handle,
   };
 }

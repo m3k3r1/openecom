@@ -18,12 +18,12 @@
 // repeat. This command is the only way an adjustment is written: no route and
 // no agent tool can post one.
 
-import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { adjustBalance } from '../src/server/billing/allowance';
 import { openDatabase } from '../src/server/db/client';
 import { parseEnv } from '../src/server/env';
-import { commandLine } from './command-line';
+import { MICROS_PER_DOLLAR } from '../src/shared/money';
+import { commandLine, loadDotEnv } from './command-line';
 
 // The first line names the command the way this run was started.
 const USAGE =
@@ -47,12 +47,12 @@ function microsFrom(dollars: string): number | null {
   const parts = /^([+-]?)(\d{1,9})(?:\.(\d{1,6}))?$/.exec(dollars);
   if (!parts) return null;
   const [, sign, whole = '0', fraction = ''] = parts;
-  const micros = Number(whole) * 1_000_000 + Number(fraction.padEnd(6, '0'));
+  const micros = Number(whole) * MICROS_PER_DOLLAR + Number(fraction.padEnd(6, '0'));
   return micros === 0 ? null : sign === '-' ? -micros : micros;
 }
 
 function dollars(micros: number): string {
-  return `${(micros / 1_000_000).toFixed(2)} dollars`;
+  return `${(micros / MICROS_PER_DOLLAR).toFixed(2)} dollars`;
 }
 
 /**
@@ -111,9 +111,7 @@ export function runAdjustment(args: string[], source: Record<string, string | un
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  // `pnpm dev` and `pnpm start` read .env from the folder they run in, and so
-  // does this. A setting that is already in the environment wins.
-  if (existsSync('.env')) process.loadEnvFile('.env');
+  loadDotEnv();
   let result: CommandResult;
   try {
     result = runAdjustment(process.argv.slice(2), process.env);

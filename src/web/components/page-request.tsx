@@ -8,7 +8,8 @@ import { type FormEvent, useId, useState } from 'react';
 import type { CompetitorDetail, CompetitorPreview } from '../../shared/types';
 import { hasCode, problemMessage } from '../lib/api';
 import { useCreditRate } from '../lib/billing';
-import { countOf, formatCreditCost } from '../lib/format';
+import { problemProps } from '../lib/field-problem';
+import { countOf, formatCreditCost, pageName } from '../lib/format';
 import { changeCompetitor, previewCompetitor, watchlistChanged } from '../lib/queries';
 import { EstimateFigures } from './estimate';
 import { useAddingBlocked } from './state-notice';
@@ -27,7 +28,6 @@ export function PageRequest({ competitor }: { competitor: CompetitorDetail }) {
   const [problem, setProblem] = useState<string | null>(null);
   const inputId = useId();
   const problemId = useId();
-  // On a server that bills the account, a number of credits comes with its dollar amount.
   const rate = useCreditRate();
 
   async function lookUp(event: FormEvent) {
@@ -102,8 +102,7 @@ export function PageRequest({ competitor }: { competitor: CompetitorDetail }) {
             autoCapitalize="none"
             spellCheck={false}
             disabled={blocked !== null || saving}
-            aria-invalid={problem ? true : undefined}
-            aria-describedby={problem ? problemId : undefined}
+            {...problemProps(Boolean(problem), problemId)}
             className="min-w-48 flex-1"
           />
           <Button
@@ -132,7 +131,7 @@ export function PageRequest({ competitor }: { competitor: CompetitorDetail }) {
       {found?.page ? (
         <div data-slot="found-page" className="grid max-w-xl gap-3 rounded-lg border border-border p-4">
           <div>
-            <p className="font-medium">{found.page.name ?? `Page ${found.page.id}`}</p>
+            <p className="font-medium">{pageName(found.page)}</p>
             <p className="text-xs text-muted-foreground">
               Page ID {found.page.id} · {countOf(found.liveCreatives ?? 0, 'live ad')}
             </p>

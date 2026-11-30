@@ -49,7 +49,6 @@ export const requireSession: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-/** The session of the request, or undefined when it has none. */
 export function currentSession(c: Context<AppEnv>): WorkspaceSession | undefined {
   return c.get('session');
 }

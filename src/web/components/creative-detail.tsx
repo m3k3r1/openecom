@@ -4,14 +4,13 @@
 
 import type { ReactNode } from 'react';
 import type { CreativeSummary } from '../../shared/types';
-import { formatDate, formatDateTime, formatSpan } from '../lib/format';
+import { formatDate, formatDateTime, formatSpan, sentenceCase } from '../lib/format';
 import { CreativeLinks, CreativeMedia, CreativeStateBadge, creativeName } from './creative-card';
 import { Badge } from './ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 
 function platformName(platform: string): string {
-  const words = platform.toLowerCase().replace(/_/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return sentenceCase(platform.toLowerCase().replace(/_/g, ' '));
 }
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {

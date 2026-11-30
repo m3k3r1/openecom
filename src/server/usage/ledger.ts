@@ -3,11 +3,11 @@
 // page and the daily limit of an agent token read the totals from here.
 
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
+import { startOfUtcDay } from '../../shared/time';
+import type { UsageLine } from '../../shared/types';
 import type { Database } from '../db/client';
 import { usageEntry } from '../db/schema';
 import type { UsageRecord } from '../vexqo/types';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Writes one row for one answered request. Pass it to the client as its
@@ -26,15 +26,6 @@ export function recordUsage(db: Database, entry: UsageRecord): void {
       createdAt: entry.at,
     })
     .run();
-}
-
-export interface UsageLine {
-  /** Null for requests made for no competitor, such as a keyword search or an account read. */
-  competitorId: string | null;
-  /** The day in UTC, as `YYYY-MM-DD`. */
-  day: string;
-  credits: number;
-  requests: number;
 }
 
 /**
@@ -63,7 +54,7 @@ export function creditsByCompetitorAndDay(db: Database, workspaceId: string, sin
  * day `now` falls in. The token is looked for in the given workspace only.
  */
 export function tokenCreditsToday(db: Database, workspaceId: string, tokenId: string, now: number): number {
-  const midnight = Math.floor(now / DAY_MS) * DAY_MS;
+  const midnight = startOfUtcDay(now);
   const row = db
     .select({ credits: sql<number>`coalesce(sum(${usageEntry.credits}), 0)` })
     .from(usageEntry)

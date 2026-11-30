@@ -17,7 +17,6 @@ const KEY_LABEL = 'stored-secrets';
 const IV_BYTES = 12;
 const AUTH_TAG_BYTES = 16;
 
-/** A stored secret could not be decrypted. */
 export class SecretDecryptError extends Error {
   constructor() {
     // A wrong key and changed bytes fail the same check, so the message

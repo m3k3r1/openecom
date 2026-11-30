@@ -14,7 +14,7 @@ import type { BillingRedirectResponse, BillingStateResponse } from '../../shared
 import type { AppDeps } from '../app';
 import { type AppEnv, currentSession, currentWorkspaceId, requireSession } from '../auth/workspace';
 import { billingAccountOf, type HostedBilling, keepCustomer } from '../billing/allowance';
-import type { CheckoutCustomer } from '../billing/provider';
+import type { CheckoutCustomer, StartedCheckout } from '../billing/provider';
 import { readWebhookEvent, syncCustomer } from '../billing/webhooks';
 import { user } from '../db/auth-schema';
 import { answerProblems, RequestProblem, statusOf } from './problems';
@@ -134,6 +134,27 @@ export function billingRoutes({ db, env }: Pick<AppDeps, 'db' | 'env'>, billing:
     };
   }
 
+  /**
+   * Starts a checkout of the session's workspace and answers with the address
+   * of the payment page. `start` asks the payment provider, with the customer
+   * as the workspace has it when its turn comes.
+   */
+  async function startCheckout(
+    c: Context<AppEnv>,
+    workspaceId: string,
+    start: (customer: CheckoutCustomer) => Promise<StartedCheckout>,
+  ) {
+    const wait = limited(workspaceId, time.now());
+    if (wait !== null) return tooMany(wait);
+
+    const url = await inTurn(workspaceId, async () => {
+      const started = await asked(start(customerOf(c)));
+      keepCustomer(db, workspaceId, started.customerId);
+      return started.url;
+    });
+    return c.json({ url } satisfies BillingRedirectResponse);
+  }
+
   routes.get('/', (c) => {
     const account = billingAccountOf(db, currentWorkspaceId(c));
     return c.json({
@@ -166,15 +187,9 @@ export function billingRoutes({ db, env }: Pick<AppDeps, 'db' | 'env'>, billing:
         message: 'This account has a subscription already. Change the plan in the customer portal.',
       });
     }
-    const wait = limited(workspaceId, time.now());
-    if (wait !== null) return tooMany(wait);
-
-    const url = await inTurn(workspaceId, async () => {
-      const started = await asked(provider.startSubscriptionCheckout({ ...customerOf(c), priceId: tier.priceId }));
-      keepCustomer(db, workspaceId, started.customerId);
-      return started.url;
-    });
-    return c.json({ url } satisfies BillingRedirectResponse);
+    return startCheckout(c, workspaceId, (customer) =>
+      provider.startSubscriptionCheckout({ ...customer, priceId: tier.priceId }),
+    );
   });
 
   routes.post('/checkout/topup', async (c) => {
@@ -186,15 +201,9 @@ export function billingRoutes({ db, env }: Pick<AppDeps, 'db' | 'env'>, billing:
     if (billingAccountOf(db, workspaceId)?.subscriptionState !== 'active') {
       throw new RequestProblem({ code: 'SUBSCRIPTION_REQUIRED', message: 'A top-up needs an active subscription.' });
     }
-    const wait = limited(workspaceId, time.now());
-    if (wait !== null) return tooMany(wait);
-
-    const url = await inTurn(workspaceId, async () => {
-      const started = await asked(provider.startTopupCheckout({ ...customerOf(c), amountCents: topup.amountCents }));
-      keepCustomer(db, workspaceId, started.customerId);
-      return started.url;
-    });
-    return c.json({ url } satisfies BillingRedirectResponse);
+    return startCheckout(c, workspaceId, (customer) =>
+      provider.startTopupCheckout({ ...customer, amountCents: topup.amountCents }),
+    );
   });
 
   // The provider's own pages for changing the plan, cancelling it and seeing invoices.

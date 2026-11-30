@@ -8,15 +8,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy, Plus, TriangleAlert } from 'lucide-react';
 import { type FormEvent, useId, useRef, useState } from 'react';
+import { MAX_DAILY_CREDIT_LIMIT, MAX_TOKEN_NAME_CHARACTERS } from '../../shared/limits';
 import { dataSourceName } from '../../shared/name';
 import type { AgentTokenCreatedResponse, AgentTokenSummary } from '../../shared/types';
 import { problemInWords, problemMessage } from '../lib/api';
-import { formatCredits, formatDate, formatNumber, formatRelative } from '../lib/format';
+import { problemProps } from '../lib/field-problem';
+import { formatCredits, formatDate, formatNumber, formatRelative, sentenceCase } from '../lib/format';
 import { agentTokensQuery, createAgentToken, revokeAgentToken } from '../lib/queries';
-import type { SettingsSectionProps } from '../pages/settings';
-import { EmptyState, ErrorState } from './empty-state';
+import { EmptyState, QueryErrorState } from './empty-state';
 import { SectionHeader } from './page-header';
 import { SettingRow } from './setting-row';
+import type { SettingsSectionProps } from './settings-section';
 import { Alert, AlertDescription } from './ui/alert';
 import { Badge } from './ui/badge';
 import { Button } from './ui/button';
@@ -26,10 +28,6 @@ import { FieldError, FieldHint, Label } from './ui/label';
 import { Skeleton } from './ui/skeleton';
 import { Switch } from './ui/switch';
 import { Table, TableBody, TableCard, TableCell, TableHead, TableHeader, TableRow } from './ui/table';
-
-// The limits of the server for a new token.
-const MAX_NAME_CHARACTERS = 100;
-const MAX_DAILY_CREDIT_LIMIT = 1_000_000;
 
 // The words the form has for each field of a new token, for a refusal that names one.
 const FIELD_LABELS: Record<string, string> = {
@@ -43,10 +41,6 @@ export function dailyLimitOf(text: string): number | null {
   if (!/^\d+$/.test(text.trim())) return null;
   const limit = Number(text.trim());
   return limit >= 1 && limit <= MAX_DAILY_CREDIT_LIMIT ? limit : null;
-}
-
-function sentenceCase(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function SecretOnce({ created, onDone }: { created: AgentTokenCreatedResponse; onDone: () => void }) {
@@ -160,8 +154,7 @@ function CreateTokenFlow({ onDone }: { onDone: () => void }) {
     }
   }
 
-  const invalid = (field: string) => (problem?.field === field ? true : undefined);
-  const describedBy = (field: string) => (problem?.field === field ? problemId : undefined);
+  const marked = (field: string) => problemProps(problem?.field === field, problemId);
 
   return (
     <form data-step="input" onSubmit={submit} className="grid gap-4" noValidate>
@@ -177,10 +170,9 @@ function CreateTokenFlow({ onDone }: { onDone: () => void }) {
           value={name}
           onChange={(event) => setName(event.target.value)}
           placeholder="Weekly review agent"
-          maxLength={MAX_NAME_CHARACTERS}
+          maxLength={MAX_TOKEN_NAME_CHARACTERS}
           autoComplete="off"
-          aria-invalid={invalid('name')}
-          aria-describedby={describedBy('name')}
+          {...marked('name')}
         />
         <FieldHint>To tell this token from the others in the list.</FieldHint>
       </div>
@@ -216,8 +208,7 @@ function CreateTokenFlow({ onDone }: { onDone: () => void }) {
               autoComplete="off"
               required
               aria-required
-              aria-invalid={invalid('dailyCreditLimit')}
-              aria-describedby={describedBy('dailyCreditLimit')}
+              {...marked('dailyCreditLimit')}
               className="w-40 font-mono"
             />
             <FieldHint>The most credits this token may use in one day. A day runs from midnight to midnight in UTC.</FieldHint>
@@ -287,7 +278,6 @@ function TokenTable({ tokens, onRevoke }: { tokens: AgentTokenSummary[]; onRevok
   );
 }
 
-/** The section of the settings page for the agent endpoint and its tokens. */
 export function AgentTokensSection(_: SettingsSectionProps) {
   const queryClient = useQueryClient();
   const tokens = useQuery(agentTokensQuery);
@@ -358,12 +348,7 @@ export function AgentTokensSection(_: SettingsSectionProps) {
         ) : tokens.isPending ? (
           <Skeleton className="h-24 rounded-xl" />
         ) : (
-          <ErrorState
-            variant="inline"
-            message={`The tokens could not be loaded. ${problemMessage(tokens.error)}`}
-            onRetry={() => void tokens.refetch()}
-            isRetrying={tokens.isFetching}
-          />
+          <QueryErrorState variant="inline" prefix="The tokens could not be loaded." query={tokens} />
         )}
       </div>
 

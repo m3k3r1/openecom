@@ -22,7 +22,6 @@ export function countryName(code: string): string {
   }
 }
 
-/** Every country as a code and a name, by name. */
 export function countryOptions(): { code: string; name: string }[] {
   return CODES.map((code) => ({ code, name: countryName(code) })).sort((a, b) => a.name.localeCompare(b.name));
 }

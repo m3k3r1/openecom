@@ -7,6 +7,7 @@
 // and paid for is not read again. Every stage is safe to repeat all the same.
 
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
+import { HOUR_MS } from '../../shared/time';
 import type { AppDeps } from '../app';
 import { type Database, writeTransaction } from '../db/client';
 import { competitor, refreshRun, usageEntry } from '../db/schema';
@@ -316,7 +317,7 @@ export async function runRefresh(
         lastSuccessAt: state === 'complete' ? now : current.lastSuccessAt,
         ...(sameCountry
           ? {
-              nextRunAt: run.startedAt + current.refreshIntervalHours * 60 * 60 * 1000,
+              nextRunAt: run.startedAt + current.refreshIntervalHours * HOUR_MS,
               // A first load is done once the live list was read to its end.
               // Had a cut-short read counted, the creatives it missed would
               // arrive on the next run as new starts and go out in a digest.

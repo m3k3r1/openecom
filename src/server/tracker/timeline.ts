@@ -12,11 +12,11 @@ import type {
   TimelineResponse,
 } from '../../shared/types';
 import type { Database } from '../db/client';
-import { competitor, creative, creativeLink, product, timelineEvent } from '../db/schema';
+import { creative, creativeLink, product, timelineEvent } from '../db/schema';
 import { creativeSummaries } from './creatives';
 import { productSummary } from './products';
+import { ownsCompetitor } from './queries';
 
-/** How many entries one page of the timeline holds. */
 export const TIMELINE_PAGE_SIZE = 50;
 
 /** The place in a timeline where a page ended: the time and the id of its last entry. */
@@ -35,12 +35,10 @@ export const TIMELINE_KINDS: readonly TimelineEventType[] = [
   'availability_changed',
 ];
 
-/** Reads the kind a request narrows a timeline to. Null for any other text. */
 export function parseTimelineKind(text: string): TimelineEventType | null {
   return TIMELINE_KINDS.find((kind) => kind === text) ?? null;
 }
 
-/** Reads a cursor that `listTimeline` gave. Null for any other text. */
 export function parseTimelineCursor(text: string): TimelineCursor | null {
   const parts = CURSOR.exec(text);
   return parts?.[1] && parts[2] ? { happenedAt: Number(parts[1]), id: parts[2] } : null;
@@ -62,12 +60,7 @@ export function listTimeline(
   cursor: TimelineCursor | null,
   kind?: TimelineEventType,
 ): TimelineResponse | null {
-  const owned = db
-    .select({ id: competitor.id })
-    .from(competitor)
-    .where(and(eq(competitor.workspaceId, workspaceId), eq(competitor.id, competitorId)))
-    .get();
-  if (!owned) return null;
+  if (!ownsCompetitor(db, workspaceId, competitorId)) return null;
 
   // Entries of one moment are told apart by their ids, so no entry is left
   // out or shown twice where a page ends between them.

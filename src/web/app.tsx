@@ -5,7 +5,7 @@ import { ApiProblem } from './lib/api';
 import { createAppRouter } from './router';
 
 /** The client that holds what the app has read. A request the server turned down is not tried again. */
-export function createQueryClient(): QueryClient {
+function createQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
       queries: {
@@ -19,7 +19,6 @@ export function createQueryClient(): QueryClient {
   });
 }
 
-/** The whole web app: the pages, and what they read from the server. */
 export function App() {
   const [queryClient] = useState(createQueryClient);
   const [router] = useState(createAppRouter);

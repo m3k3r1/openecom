@@ -7,7 +7,7 @@
 // so it arrives as the characters it is made of.
 
 import type { DigestFailureKind } from '../../shared/types';
-import { type Digest, formatMoment, lineParts } from './build';
+import { type Digest, formatMoment, frequencyLabel, lineParts } from './build';
 
 export interface DigestSlackMessage {
   text: string;
@@ -19,14 +19,13 @@ export type SlackResult = { ok: true } | { ok: false; kind: Extract<DigestFailur
 // A webhook that does not answer in this time has failed.
 const POST_TIMEOUT_MS = 10 * 1000;
 
-/** Escapes the three characters that Slack takes as markup. */
 export function escapeSlack(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
 export function renderSlack(digest: Digest): DigestSlackMessage {
   const lines: string[] = [
-    `*${digest.frequency === 'daily' ? 'Daily' : 'Weekly'} digest*`,
+    `*${frequencyLabel(digest.frequency)} digest*`,
     `From ${formatMoment(digest.after, digest.timeZone)} to ${formatMoment(digest.until, digest.timeZone)} (${digest.timeZone})`,
   ];
   for (const section of digest.sections) {

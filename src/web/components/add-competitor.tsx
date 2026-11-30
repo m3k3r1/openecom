@@ -6,13 +6,7 @@
 // `proposal` shows the half the app found by itself and waits for the user to
 // confirm it, change it, or go on with the ads alone. `preview` shows what
 // following the competitor costs, and its button works only while that
-// estimate is on the screen. Four more states say what stands in the way:
-// `unreadable` for input that names nothing, `no_live_creatives` for a page
-// that runs no ads, `credit_shortfall` for an account with too few credits,
-// and `refused` for a lookup the hosted version turned down: no subscription,
-// the data provider being unavailable, or too many requests. On the hosted
-// version the words and the one action of the last two come from
-// lib/request-refusal.ts.
+// estimate is on the screen.
 //
 // The flow can also start from a page the user picked elsewhere, such as a
 // result of a keyword search. It then opens on `matching`, with the lookup of
@@ -21,16 +15,26 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { CircleAlert, Plus, SearchX, Store, TriangleAlert, UserRoundSearch } from 'lucide-react';
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { dataSourceName } from '../../shared/name';
 import type { CompetitorPreview } from '../../shared/types';
 import { ApiProblem, hasCode, problemMessage } from '../lib/api';
 import { useCreditRate } from '../lib/billing';
 import { ALL_COUNTRIES } from '../lib/countries';
-import { countOf, formatCreditCost } from '../lib/format';
-import { addCompetitor, appStateQuery, type PreviewInput, previewCompetitor, watchlistChanged } from '../lib/queries';
-import { type Refusal, refusalFor } from '../lib/request-refusal';
+import { problemProps } from '../lib/field-problem';
+import { countOf, formatCreditCost, pageName } from '../lib/format';
+import {
+  addCompetitor,
+  appStateQuery,
+  type NewCompetitorInput,
+  type PreviewInput,
+  previewCompetitor,
+  watchlistChanged,
+} from '../lib/queries';
+import { buyCreditsUrlOf, type Refusal, refusalFor } from '../lib/request-refusal';
 import { CountrySelect } from './country-select';
+import { CreditShortfallFigures, FigureRow } from './credit-shortfall';
+import { ErrorState } from './empty-state';
 import { EstimateFigures } from './estimate';
 import { useAddingBlocked } from './state-notice';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
@@ -64,16 +68,7 @@ type Step =
 const UNREADABLE_CODES = ['INVALID_REQUEST', 'PAGE_NOT_FOUND', 'NOTHING_TO_MATCH'] as const;
 
 function pageLabel(preview: CompetitorPreview): string {
-  return preview.page?.name ?? `Page ${preview.page?.id ?? ''}`;
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-baseline justify-between gap-4">
-      <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 text-right font-medium break-words">{children}</dd>
-    </div>
-  );
+  return preview.page ? pageName(preview.page) : 'Page ';
 }
 
 function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startPageId?: string }) {
@@ -98,8 +93,7 @@ function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startP
   // On a server that bills the account, the balance is the account's own and is topped up on the billing page.
   const billed = Boolean(appState?.workspace?.billing);
   const rate = useCreditRate();
-  // Credits are bought at the data source only for a key of the user's own.
-  const buyCreditsUrl = appState?.mode === 'selfhost' ? appState.workspace?.buyCreditsUrl : undefined;
+  const buyCreditsUrl = buyCreditsUrlOf(appState);
 
   /** What a failed lookup turns the dialog into. */
   function stepForProblem(error: unknown): Step {
@@ -189,7 +183,7 @@ function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startP
     }
   }
 
-  async function save(input: Parameters<typeof addCompetitor>[0]) {
+  async function save(input: NewCompetitorInput) {
     setSaving(true);
     setSaveProblem(null);
     try {
@@ -209,12 +203,7 @@ function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startP
     setStep({ name: 'input' });
   };
 
-  const saveProblemNote = saveProblem ? (
-    <Alert variant="destructive" role="alert">
-      <CircleAlert aria-hidden />
-      <AlertTitle>{saveProblem}</AlertTitle>
-    </Alert>
-  ) : null;
+  const saveProblemNote = saveProblem ? <ErrorState message={saveProblem} /> : null;
 
   if (step.name === 'input' || step.name === 'unreadable') {
     const problem = step.name === 'unreadable' ? step.message : null;
@@ -247,8 +236,7 @@ function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startP
             autoCapitalize="none"
             spellCheck={false}
             inputMode="url"
-            aria-invalid={problem ? true : undefined}
-            aria-describedby={problem ? problemId : undefined}
+            {...problemProps(Boolean(problem), problemId)}
           />
         </div>
         <div className="grid gap-1.5">
@@ -261,8 +249,7 @@ function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startP
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
-            aria-invalid={problem ? true : undefined}
-            aria-describedby={problem ? problemId : undefined}
+            {...problemProps(Boolean(problem), problemId)}
           />
           <FieldHint>The page's numeric ID, the address of its Ad Library page, or its facebook.com address.</FieldHint>
         </div>
@@ -450,8 +437,7 @@ function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startP
           </DialogDescription>
         </DialogHeader>
         <dl className="grid gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 p-3">
-          <Row label="Needed">{step.needed === null ? 'Not known' : `up to ${formatCreditCost(step.needed, rate)}`}</Row>
-          <Row label="Balance">{step.balance === null ? 'Not known' : formatCreditCost(step.balance, rate)}</Row>
+          <CreditShortfallFigures needed={step.needed} balance={step.balance} rate={rate} />
         </dl>
         <DialogFooter>
           <Button variant="outline" onClick={backToInput}>
@@ -504,10 +490,7 @@ function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startP
           <DialogTitle>The lookup did not finish</DialogTitle>
           <DialogDescription>Nothing was saved.</DialogDescription>
         </DialogHeader>
-        <Alert variant="destructive" role="alert">
-          <CircleAlert aria-hidden />
-          <AlertTitle>{step.message}</AlertTitle>
-        </Alert>
+        <ErrorState message={step.message} />
         <DialogFooter>
           <Button variant="outline" onClick={backToInput}>
             Back
@@ -535,11 +518,13 @@ function AddCompetitorFlow({ onDone, startPageId }: { onDone: () => void; startP
       </DialogHeader>
 
       <dl className="grid gap-1.5 text-sm">
-        <Row label="Page">{pageLabel(preview)}</Row>
-        <Row label="Store">{withStore && preview.storeDomain ? preview.storeDomain : 'None. Ads only, with no product data'}</Row>
-        <Row label="Live ads">{estimating ? '…' : countOf(preview.liveCreatives ?? 0, 'ad')}</Row>
+        <FigureRow label="Page">{pageLabel(preview)}</FigureRow>
+        <FigureRow label="Store">
+          {withStore && preview.storeDomain ? preview.storeDomain : 'None. Ads only, with no product data'}
+        </FigureRow>
+        <FigureRow label="Live ads">{estimating ? '…' : countOf(preview.liveCreatives ?? 0, 'ad')}</FigureRow>
         {loadStopped ? (
-          <Row label="Stopped ads">{estimating ? '…' : countOf(preview.stoppedCreatives ?? 0, 'ad')}</Row>
+          <FigureRow label="Stopped ads">{estimating ? '…' : countOf(preview.stoppedCreatives ?? 0, 'ad')}</FigureRow>
         ) : null}
       </dl>
 

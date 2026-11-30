@@ -10,12 +10,11 @@ import type { ReactNode } from 'react';
 import { dataSourceName } from '../../shared/name';
 import type { UsageResponse } from '../../shared/types';
 import { CreditDollars } from '../components/credit-dollars';
-import { EmptyState, ErrorState } from '../components/empty-state';
+import { EmptyState, QueryErrorState } from '../components/empty-state';
 import { PageFrame, PageHeader, SectionHeader } from '../components/page-header';
 import { buttonVariants } from '../components/ui/button';
 import { Skeleton } from '../components/ui/skeleton';
 import { Table, TableBody, TableCard, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
-import { problemMessage } from '../lib/api';
 import { useCreditRate } from '../lib/billing';
 import { formatInterval, formatNumber, formatUtcDay } from '../lib/format';
 import { appStateQuery, usageQuery } from '../lib/queries';
@@ -195,14 +194,7 @@ export function UsagePage() {
       />
     );
   } else if (!usage.data) {
-    body = (
-      <ErrorState
-        title="The usage could not be loaded"
-        message={problemMessage(usage.error)}
-        onRetry={() => void usage.refetch()}
-        isRetrying={usage.isFetching}
-      />
-    );
+    body = <QueryErrorState title="The usage could not be loaded" query={usage} />;
   } else {
     body = <Figures usage={usage.data} />;
   }

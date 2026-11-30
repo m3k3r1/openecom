@@ -7,6 +7,8 @@
 // the competitors, with the page id.
 
 import { and, eq, inArray } from 'drizzle-orm';
+import { byStart } from '../../shared/discover';
+import { COUNTRY_PATTERN, MAX_SEARCH_TEXT, SEARCH_PAGE_SIZE } from '../../shared/limits';
 import { dataSourceName } from '../../shared/name';
 import type {
   ApiErrorCode,
@@ -22,17 +24,11 @@ import { CursorExpiredError } from '../vexqo/errors';
 import type { VexqoProvider } from '../vexqo/provider';
 import type { Actor, Creative, RequestContext } from '../vexqo/types';
 
-/** How many creatives one search reads. The load of a cursor reads as many. */
-export const SEARCH_PAGE_SIZE = 30;
-
-// The data source takes a search text of 100 characters at most.
-const MAX_KEYWORD_CHARACTERS = 100;
+export { SEARCH_PAGE_SIZE };
 
 // The data source takes a cursor of 2 to 4,200 characters.
 const MIN_CURSOR_CHARACTERS = 2;
 const MAX_CURSOR_CHARACTERS = 4200;
-
-const COUNTRY = /^(?:all|[a-z]{2})$/i;
 
 /** The reasons this file turns a request down. Each is a code of the API. */
 export type DiscoverErrorCode = Extract<ApiErrorCode, 'INVALID_REQUEST' | 'KEY_MISSING' | 'SUBSCRIPTION_REQUIRED'>;
@@ -74,15 +70,15 @@ function checked(input: DiscoverInput): { query: string; country: string; cursor
     throw new DiscoverError('INVALID_REQUEST', 'Give a word to search for.');
   }
   // The data source counts characters, so a character outside the basic plane counts once.
-  if ([...query].length > MAX_KEYWORD_CHARACTERS) {
+  if ([...query].length > MAX_SEARCH_TEXT) {
     throw new DiscoverError(
       'INVALID_REQUEST',
-      `The search text can have ${MAX_KEYWORD_CHARACTERS} characters at most.`,
+      `The search text can have ${MAX_SEARCH_TEXT} characters at most.`,
     );
   }
 
   const country = (input.country ?? 'ALL').trim();
-  if (!COUNTRY.test(country)) {
+  if (!COUNTRY_PATTERN.test(country)) {
     throw new DiscoverError('INVALID_REQUEST', 'country must be a two-letter country code or ALL.');
   }
 
@@ -103,11 +99,6 @@ function summaryOf(creative: Creative): DiscoverCreative {
     links: creative.links,
     imageUrl: first === undefined ? null : first.kind === 'image' ? first.url : first.posterUrl,
   };
-}
-
-/** The oldest start first. A creative with no start date goes last. */
-function byStart(a: DiscoverCreative, b: DiscoverCreative): number {
-  return (a.startedAt ?? Number.POSITIVE_INFINITY) - (b.startedAt ?? Number.POSITIVE_INFINITY);
 }
 
 /**

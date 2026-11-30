@@ -2,6 +2,8 @@
 // data source refuses a request that passes them, and its limits count for
 // the whole account, so every request of a key has to go through one queue.
 
+import { MINUTE_MS } from '../../shared/time';
+
 export interface QueueLimits {
   requestsPerMinute: number;
   /** How many requests may run at the same time. */
@@ -33,8 +35,6 @@ export interface RequestQueue {
   setLimits(limits: QueueLimits): void;
   limits(): QueueLimits;
 }
-
-const MINUTE_MS = 60_000;
 
 export function createRequestQueue(options: { time?: QueueTime; limits?: QueueLimits } = {}): RequestQueue {
   const time = options.time ?? systemTime;

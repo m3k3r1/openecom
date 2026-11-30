@@ -23,7 +23,6 @@ export interface DatabaseHandle {
   close(): void;
 }
 
-/** The folder for stored media, apart from the database file. */
 export function mediaFolder(dataDir: string): string {
   return join(dataDir, 'media');
 }

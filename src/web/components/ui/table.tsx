@@ -4,7 +4,6 @@ import { cn } from '../../lib/cn';
 // Row hover uses a foreground tint: bg-muted is the page background in the
 // light theme, so it would not show on a card.
 
-/** The card around a table and its toolbar or footer. The table runs edge to edge. */
 export function TableCard({ className, ...props }: ComponentProps<'div'>) {
   return (
     <div

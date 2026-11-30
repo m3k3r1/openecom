@@ -9,18 +9,12 @@ import Stripe from 'stripe';
 import { type Database, writeTransaction } from '../db/client';
 import { billingAccount } from '../db/schema';
 import { applyPayments, type HostedBilling } from './allowance';
+import { idOf } from './stripe';
 
 /** A verified event, as far as the app reads it. */
 export interface WebhookEvent {
   /** The provider's id of the customer the event is about. Null for an event about no customer. */
   customerId: string | null;
-}
-
-/** The id in a field that holds a record's id or the record itself. */
-function idOf(value: unknown): string | null {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'string') return value.id;
-  return null;
 }
 
 /**

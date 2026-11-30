@@ -29,10 +29,11 @@ const LIST_LIMIT = 100;
 // failed and is being retried: it runs until Stripe gives up on it.
 const RUNNING = new Set(['active', 'trialing', 'past_due']);
 
-/** The id in a field that holds a record's id or, when it was expanded, the record. */
-function idOf(value: string | { id: string } | null | undefined): string | null {
-  if (value === null || value === undefined) return null;
-  return typeof value === 'string' ? value : value.id;
+/** The id in a field that holds a record's id or, when it was expanded, the record. Null for anything else. */
+export function idOf(value: unknown): string | null {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'string') return value.id;
+  return null;
 }
 
 function milliseconds(seconds: number | null | undefined): number {

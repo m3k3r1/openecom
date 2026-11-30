@@ -3,7 +3,6 @@ import { EmptyState } from './empty-state';
 import { PageFrame } from './page-header';
 import { buttonVariants } from './ui/button';
 
-/** What an address shows that leads to no page of the app, inside the frame of the app. */
 export function NotFoundPage() {
   return (
     <PageFrame>

@@ -56,7 +56,6 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** The user's choice, for a control that shows it. */
 export function useThemePreference(): ThemePreference {
   return useSyncExternalStore(
     subscribe,

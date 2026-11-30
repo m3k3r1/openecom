@@ -12,10 +12,7 @@
 // its own, and a row holds what the balance changed by. So the rows of a
 // workspace add up to its balance, and nothing is applied twice.
 //
-// A balance grows in three ways and no other: a paid invoice and a top-up
-// payment that the payment provider reports (webhooks.ts), and an adjustment
-// from the host's command line (scripts/adjust-balance.ts). No route and no
-// agent tool writes one.
+// No route and no agent tool writes one.
 
 import { eq } from 'drizzle-orm';
 import { dataSourceName } from '../../shared/name';
@@ -114,7 +111,6 @@ export function createHostedBilling(options: HostedBillingOptions): HostedBillin
   };
 }
 
-/** The billing account of a workspace. Undefined for a workspace that never started a checkout. */
 export function billingAccountOf(db: Database, workspaceId: string): AccountRow | undefined {
   return db.select().from(billingAccount).where(eq(billingAccount.workspaceId, workspaceId)).get();
 }

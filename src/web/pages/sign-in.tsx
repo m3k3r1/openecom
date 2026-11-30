@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { type FormEvent, useId, useState } from 'react';
-import { AUTH_LINK_CLASS, AuthCard, AuthInput, AuthSubmit } from '../components/auth-page';
+import { AUTH_LINK_CLASS, AuthCard, AuthField, AuthSubmit } from '../components/auth-page';
 import { FieldError } from '../components/ui/label';
 import { appStateQuery } from '../lib/queries';
 import { sessionChanged, sessionProblemMessage, signIn } from '../lib/session';
@@ -58,34 +58,26 @@ export function SignInPage() {
       }
     >
       <form onSubmit={submit} className="space-y-4">
-        <div>
-          <label htmlFor={emailId} className="sr-only">
-            Email address
-          </label>
-          <AuthInput
-            id={emailId}
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="Email address"
-            autoComplete="email"
-            required
-          />
-        </div>
-        <div>
-          <label htmlFor={passwordId} className="sr-only">
-            Password
-          </label>
-          <AuthInput
-            id={passwordId}
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            placeholder="Password"
-            autoComplete="current-password"
-            required
-          />
-        </div>
+        <AuthField
+          label="Email address"
+          id={emailId}
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          placeholder="Email address"
+          autoComplete="email"
+          required
+        />
+        <AuthField
+          label="Password"
+          id={passwordId}
+          type="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          placeholder="Password"
+          autoComplete="current-password"
+          required
+        />
         {problem ? <FieldError>{problem}</FieldError> : null}
         <AuthSubmit pending={pending}>{pending ? 'Signing in' : 'Sign in'}</AuthSubmit>
       </form>

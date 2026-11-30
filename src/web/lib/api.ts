@@ -96,7 +96,6 @@ export function problemMessage(error: unknown): string {
   return 'Something went wrong. Try again in a moment.';
 }
 
-/** Whether the failure has this code. */
 export function hasCode(error: unknown, code: ProblemCode): error is ApiProblem {
   return error instanceof ApiProblem && error.code === code;
 }

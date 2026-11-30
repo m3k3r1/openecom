@@ -103,22 +103,7 @@ function billingNotice(workspace: WorkspaceAppState, reason: HostedStopReason | 
   }
 }
 
-/**
- * The notice for the app state, or null when nothing stands in the way. Each
- * row of the table of modes has one answer here:
- *
- * - no session: sample data, and the action is to make an account or sign in
- * - self-hosted with no key: sample data, and the action is to enter a key
- * - self-hosted with a valid key: nothing
- * - self-hosted with a refused key or no credits: refreshes are stopped, and
- *   the action is to check the key or to buy credits
- * - hosted, on a server that sells subscriptions: by the reason the server
- *   gives, with the action on the billing page (`billingNotice`)
- * - hosted with no billing and no data source for the workspace: sample data,
- *   and waiting
- * - hosted with no billing and the server's own account failing: refreshes
- *   are stopped, and waiting
- */
+/** The notice for the app state, or null when nothing stands in the way. */
 export function noticeFor(appState: AppStateResponse): AppNotice | null {
   const { workspace, mode } = appState;
 

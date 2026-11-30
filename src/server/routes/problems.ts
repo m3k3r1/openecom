@@ -34,7 +34,6 @@ const STATUS: Record<ApiErrorCode, ContentfulStatusCode> = {
   PROVIDER_UNAVAILABLE: 503,
 };
 
-/** The status of an error code, for an answer that is built outside `answerProblems`. */
 export function statusOf(code: ApiErrorCode): ContentfulStatusCode {
   return STATUS[code];
 }
@@ -102,6 +101,20 @@ export function sourceProblem(error: unknown, mode: Env['APP_MODE']): ApiError |
  */
 export function withoutKeyProblem(problem: ApiError, mode: Env['APP_MODE']): ApiError {
   return mode === 'hosted' && problem.code === 'KEY_MISSING' ? providerUnavailable() : problem;
+}
+
+/**
+ * What to answer for an error that a user can act on: one of the class
+ * `ownError`, which a group of routes throws with a code and a message for
+ * the user, or a failure of the data source. Null for any other error.
+ */
+export function userProblem<Own extends Error & { code: ApiErrorCode }>(
+  error: unknown,
+  mode: Env['APP_MODE'],
+  ownError: abstract new (...args: never[]) => Own,
+): ApiError | null {
+  if (error instanceof ownError) return withoutKeyProblem({ code: error.code, message: error.message }, mode);
+  return sourceProblem(error, mode);
 }
 
 /** A request that is turned down before it reaches a data function. */

@@ -11,10 +11,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { CircleAlert, Compass, Info, Search, TriangleAlert } from 'lucide-react';
 import { type FormEvent, type ReactNode, useId, useMemo, useState } from 'react';
+import { MAX_SEARCH_TEXT } from '../../shared/limits';
 import { dataSourceName } from '../../shared/name';
 import type { AppStateResponse } from '../../shared/types';
 import { AddCompetitorDialog } from '../components/add-competitor';
 import { CountrySelect } from '../components/country-select';
+import { CreditShortfallFigures } from '../components/credit-shortfall';
 import { DiscoverResultsCard } from '../components/discover-results';
 import { EmptyState, ErrorState } from '../components/empty-state';
 import { PageFrame, PageHeader } from '../components/page-header';
@@ -36,10 +38,7 @@ import {
 } from '../lib/discover';
 import { formatCreditCost, formatCredits } from '../lib/format';
 import { appStateQuery, competitorsQuery } from '../lib/queries';
-import { refusalFor } from '../lib/request-refusal';
-
-// The data source takes a search text of this many characters at most.
-const MAX_KEYWORD_CHARACTERS = 100;
+import { buyCreditsUrlOf, refusalFor } from '../lib/request-refusal';
 
 /** The words and the country of the search the page holds, whatever became of it. */
 function searchOf(state: DiscoverState | null): { query: string; country: string } | null {
@@ -72,15 +71,6 @@ function Searching() {
   );
 }
 
-function Figure({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-baseline justify-between gap-4">
-      <dt className="shrink-0 text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 text-right font-medium break-words">{children}</dd>
-    </div>
-  );
-}
-
 /**
  * A search the server turned down: too few credits, a refused key, no
  * subscription, the data provider being unavailable, or anything else, each
@@ -89,13 +79,10 @@ function Figure({ label, children }: { label: string; children: ReactNode }) {
 function SearchFailed({
   problem,
   appState,
-  buyCreditsUrl,
   onRetry,
 }: {
   problem: SearchProblem;
   appState: AppStateResponse | undefined;
-  /** Where credits are bought, when the account is the user's own. */
-  buyCreditsUrl: string | null;
   onRetry: () => void;
 }) {
   const rate = useCreditRate();
@@ -116,12 +103,7 @@ function SearchFailed({
         <AlertDescription className={short ? undefined : 'text-foreground'}>{refusal.message}</AlertDescription>
         {short ? (
           <dl className="col-start-2 mt-2 grid max-w-xs gap-1.5">
-            <Figure label="Needed">
-              {problem.needed === null ? 'Not known' : `up to ${formatCreditCost(problem.needed, rate)}`}
-            </Figure>
-            <Figure label="Balance">
-              {problem.balance === null ? 'Not known' : formatCreditCost(problem.balance, rate)}
-            </Figure>
+            <CreditShortfallFigures needed={problem.needed} balance={problem.balance} rate={rate} />
           </dl>
         ) : null}
         {refusal.action || refusal.canRetry ? (
@@ -143,6 +125,7 @@ function SearchFailed({
   }
 
   if (problem.code === 'OUT_OF_CREDITS') {
+    const buyCreditsUrl = buyCreditsUrlOf(appState);
     return (
       <Alert variant="destructive" role="alert" data-slot="discover-problem" data-problem="out_of_credits">
         <CircleAlert aria-hidden />
@@ -151,10 +134,7 @@ function SearchFailed({
           The {dataSourceName} account has too few credits, so nothing was searched.
         </AlertDescription>
         <dl className="col-start-2 mt-2 grid max-w-xs gap-1.5">
-          <Figure label="Needed">
-            {problem.needed === null ? 'Not known' : `up to ${formatCredits(problem.needed)}`}
-          </Figure>
-          <Figure label="Balance">{problem.balance === null ? 'Not known' : formatCredits(problem.balance)}</Figure>
+          <CreditShortfallFigures needed={problem.needed} balance={problem.balance} rate={null} />
         </dl>
         {buyCreditsUrl ? (
           <div className="col-start-2 mt-2">
@@ -208,7 +188,6 @@ export function DiscoverPage() {
   const queryId = useId();
   const countryId = useId();
   const costId = useId();
-  // On a server that bills the account, the cost of a search comes with its dollar amount.
   const rate = useCreditRate();
 
   // The watchlist says which advertisers are tracked now. The marks of the
@@ -229,8 +208,6 @@ export function DiscoverPage() {
   const ready = appState.data !== undefined || appState.isError;
   const stopped = blocked !== null;
   const searching = state?.status === 'searching';
-  const workspace = appState.data?.workspace ?? null;
-  const buyCreditsUrl = appState.data?.mode === 'selfhost' && workspace ? workspace.buyCreditsUrl : null;
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -261,7 +238,6 @@ export function DiscoverPage() {
       <SearchFailed
         problem={state.problem}
         appState={appState.data}
-        buyCreditsUrl={buyCreditsUrl}
         onRetry={() => void startSearch(queryClient, { query: state.query, country: state.country })}
       />
     );
@@ -327,7 +303,7 @@ export function DiscoverPage() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Keyword, such as trail running"
-            maxLength={MAX_KEYWORD_CHARACTERS}
+            maxLength={MAX_SEARCH_TEXT}
             autoComplete="off"
             enterKeyHint="search"
             disabled={stopped || !ready}

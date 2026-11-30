@@ -15,7 +15,16 @@ import { cn } from '../lib/cn';
 import { useCreditRate } from '../lib/billing';
 import { countryName } from '../lib/countries';
 import { type DiscoverResults, SEARCH_CREDITS, type SearchProblem } from '../lib/discover';
-import { countOf, formatCreditCost, formatCredits, formatDate, formatNumber, formatSpan, safeHref } from '../lib/format';
+import {
+  countOf,
+  formatCreditCost,
+  formatCredits,
+  formatDate,
+  formatNumber,
+  formatSpan,
+  pageName,
+  safeHref,
+} from '../lib/format';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 import { Button, buttonVariants } from './ui/button';
 import { TableCard } from './ui/table';
@@ -97,7 +106,7 @@ function BrandGroup({
   now: number;
   onAdd: (pageId: string) => void;
 }) {
-  const name = group.page.name ?? `Page ${group.page.id}`;
+  const name = pageName(group.page);
   return (
     <article
       data-slot="brand-group"
@@ -186,7 +195,6 @@ export function DiscoverResultsCard({
   onLoadMore: () => void;
 }) {
   const now = Date.now();
-  // On a server that bills the account, the cost of the next ads comes with its dollar amount.
   const rate = useCreditRate();
   const total = results.groups.reduce((sum, group) => sum + group.creatives.length, 0);
   const competitorOf = (group: DiscoverGroup) =>

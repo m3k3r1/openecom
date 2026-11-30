@@ -577,10 +577,9 @@ interface BuiltStore {
 /** A timeline entry before it has its id. */
 type EntryDraft = Omit<TimelineEntry, 'id'>;
 
-/** A change of a product, as the refresh at `at` found it. */
 interface FoundChange {
   at: number;
-  type: 'price_changed' | 'availability_changed';
+  type: Extract<TimelineEventType, 'price_changed' | 'availability_changed'>;
   change: ProductChange;
 }
 
@@ -844,7 +843,7 @@ export interface SampleData {
   getCompetitor(id: string): CompetitorDetail | null;
   /** The whole timeline on one page, the newest entries first. With a `kind`, only its entries of that type. */
   listTimeline(id: string, kind?: TimelineEventType): TimelineResponse | null;
-  listCreatives(id: string, state?: 'live' | 'stopped'): CreativeSummary[] | null;
+  listCreatives(id: string, state?: CreativeSummary['state']): CreativeSummary[] | null;
   listProducts(id: string): TrackedProduct[] | null;
 }
 

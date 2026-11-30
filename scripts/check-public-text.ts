@@ -155,7 +155,6 @@ export function visibleText(code: string, file: string): string {
   return result + blank.slice(at);
 }
 
-/** The words of one file that describe a way of collecting data, each with its line. */
 export function hitsIn(source: SourceText): Hit[] {
   const checked = source.kind === 'code' ? visibleText(source.text, source.file) : source.text;
   const lines = source.text.split('\n');

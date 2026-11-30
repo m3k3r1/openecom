@@ -8,14 +8,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useId, useState } from 'react';
 import type { DigestChannelDelivery, DigestFailureKind, DigestSettingsResponse } from '../../shared/types';
-import { problemInWords, problemMessage } from '../lib/api';
+import { problemInWords } from '../lib/api';
 import { cn } from '../lib/cn';
+import { problemProps } from '../lib/field-problem';
 import { formatRelative } from '../lib/format';
 import { changeDigestSettings, type DigestChangeInput, digestSettingsQuery } from '../lib/queries';
-import type { SettingsSectionProps } from '../pages/settings';
-import { ErrorState } from './empty-state';
+import { QueryErrorState } from './empty-state';
 import { SectionHeader } from './page-header';
-import { SettingRow } from './setting-row';
+import { SaveRow, SettingRow } from './setting-row';
+import type { SettingsSectionProps } from './settings-section';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { FieldError, Label } from './ui/label';
@@ -129,8 +130,7 @@ function DigestForm({ settings }: { settings: DigestSettingsResponse }) {
     };
   }
 
-  const invalid = (field: string) => (problem?.field === field ? true : undefined);
-  const describedBy = (field: string) => (problem?.field === field ? problemId : undefined);
+  const marked = (field: string) => problemProps(problem?.field === field, problemId);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -179,12 +179,7 @@ function DigestForm({ settings }: { settings: DigestSettingsResponse }) {
         hint="A digest lists what your competitors changed since the last one. Nothing is sent when nothing changed."
       >
         <Select value={frequency} onValueChange={edited((value: string) => setFrequency(value as Frequency))}>
-          <SelectTrigger
-            id={frequencyId}
-            aria-invalid={invalid('frequency')}
-            aria-describedby={describedBy('frequency')}
-            className="w-64 max-w-full"
-          >
+          <SelectTrigger id={frequencyId} {...marked('frequency')} className="w-64 max-w-full">
             <SelectValue>{FREQUENCIES.find((choice) => choice.value === frequency)?.label}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -200,12 +195,7 @@ function DigestForm({ settings }: { settings: DigestSettingsResponse }) {
       {frequency === 'weekly' ? (
         <SettingRow label={<Label htmlFor={weekdayId}>Day</Label>} hint="The day of the week a weekly digest goes out.">
           <Select value={String(weekday)} onValueChange={edited((value: string) => setWeekday(Number(value)))}>
-            <SelectTrigger
-              id={weekdayId}
-              aria-invalid={invalid('weekday')}
-              aria-describedby={describedBy('weekday')}
-              className="w-64 max-w-full"
-            >
+            <SelectTrigger id={weekdayId} {...marked('weekday')} className="w-64 max-w-full">
               <SelectValue>{WEEKDAYS[weekday - 1]}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -228,12 +218,7 @@ function DigestForm({ settings }: { settings: DigestSettingsResponse }) {
         }
       >
         <Select value={String(sendHour)} onValueChange={edited((value: string) => setSendHour(Number(value)))}>
-          <SelectTrigger
-            id={hourId}
-            aria-invalid={invalid('sendHour')}
-            aria-describedby={describedBy('sendHour')}
-            className="w-64 max-w-full"
-          >
+          <SelectTrigger id={hourId} {...marked('sendHour')} className="w-64 max-w-full">
             <SelectValue>{hourLabel(sendHour)}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -276,8 +261,7 @@ function DigestForm({ settings }: { settings: DigestSettingsResponse }) {
             placeholder="you@example.com"
             autoComplete="email"
             maxLength={254}
-            aria-invalid={invalid('emailAddress')}
-            aria-describedby={describedBy('emailAddress')}
+            {...marked('emailAddress')}
             className="w-64 max-w-full"
           />
         </SettingRow>
@@ -314,8 +298,7 @@ function DigestForm({ settings }: { settings: DigestSettingsResponse }) {
               spellCheck={false}
               inputMode="url"
               maxLength={500}
-              aria-invalid={invalid('slackWebhook')}
-              aria-describedby={describedBy('slackWebhook')}
+              {...marked('slackWebhook')}
               className="w-64 max-w-full font-mono"
             />
             {webhookStored ? (
@@ -344,21 +327,13 @@ function DigestForm({ settings }: { settings: DigestSettingsResponse }) {
       </SettingRow>
 
       {problem ? <FieldError id={problemId}>{problem.message}</FieldError> : null}
-      <div className="flex items-center justify-end gap-3">
-        {saved && !changed ? (
-          <span role="status" className="text-sm text-muted-foreground">
-            Saved
-          </span>
-        ) : null}
-        <Button type="submit" variant="outline" pending={pending} disabled={!changed}>
-          Save digests
-        </Button>
-      </div>
+      <SaveRow saved={saved} changed={changed} pending={pending}>
+        Save digests
+      </SaveRow>
     </form>
   );
 }
 
-/** The section of the settings page for the digests. */
 export function DigestSettingsSection(_: SettingsSectionProps) {
   const digest = useQuery(digestSettingsQuery);
   return (
@@ -373,12 +348,7 @@ export function DigestSettingsSection(_: SettingsSectionProps) {
           <Skeleton className="h-10" />
         </div>
       ) : (
-        <ErrorState
-          variant="inline"
-          message={`The digest settings could not be loaded. ${problemMessage(digest.error)}`}
-          onRetry={() => void digest.refetch()}
-          isRetrying={digest.isFetching}
-        />
+        <QueryErrorState variant="inline" prefix="The digest settings could not be loaded." query={digest} />
       )}
     </section>
   );

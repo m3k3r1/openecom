@@ -5,12 +5,12 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { CirclePause, ExternalLink, Info, TriangleAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CompetitorSettings } from '../components/competitor-settings';
 import { CompetitorBadges, isOnFirstLoad, staleSentence } from '../components/competitor-state';
 import { AvailabilityBadge, CreativeCard, Price } from '../components/creative-card';
 import { CreativeDetailDialog } from '../components/creative-detail';
-import { EmptyState, ErrorState } from '../components/empty-state';
+import { EmptyState, QueryErrorState } from '../components/empty-state';
 import { BackLink, PageFrame, PageHeader } from '../components/page-header';
 import { PageRequest } from '../components/page-request';
 import { useAppNotice } from '../components/state-notice';
@@ -21,7 +21,7 @@ import { Skeleton } from '../components/ui/skeleton';
 import { Spinner } from '../components/ui/spinner';
 import { Table, TableBody, TableCard, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
-import { hasCode, problemMessage } from '../lib/api';
+import { hasCode } from '../lib/api';
 import { countryName } from '../lib/countries';
 import {
   countOf,
@@ -30,6 +30,7 @@ import {
   formatNumber,
   formatPrice,
   formatRelative,
+  pageName,
   productLabel,
   safeHref,
 } from '../lib/format';
@@ -46,12 +47,12 @@ const route = getRouteApi('/app/competitors/$competitorId');
 const FIRST_LOAD_POLL_MS = 3000;
 
 /** The sentence a store that is not on Shopify is explained with. */
-export const SHOPIFY_ONLY = 'Product data is read from Shopify stores only.';
+const SHOPIFY_ONLY = 'Product data is read from Shopify stores only.';
 
 function metaLine(competitor: CompetitorDetail, now: number): string {
   const parts = [
     competitor.storeDomain ?? 'No store, ads only',
-    competitor.page ? (competitor.page.name ?? `Page ${competitor.page.id}`) : 'No page yet',
+    competitor.page ? pageName(competitor.page) : 'No page yet',
     countryName(competitor.country),
   ];
   if (competitor.state === 'active') parts.push(formatInterval(competitor.refreshIntervalHours));
@@ -150,25 +151,20 @@ function TimelineView({ competitor, now }: { competitor: CompetitorDetail; now: 
     enabled: firstLoad,
     refetchInterval: firstLoad ? FIRST_LOAD_POLL_MS : false,
   });
+  // One list for as long as the pages are the same, so the timeline groups its entries once.
+  const entries = useMemo(() => timeline.data?.pages.flatMap((page) => page.events) ?? [], [timeline.data]);
 
   if (competitor.state === 'needs_page') return <PageRequest competitor={competitor} />;
   if (firstLoad) return <FirstLoadProgress competitor={competitor} loaded={loading.data?.creatives.length ?? null} />;
 
   if (timeline.isPending) return <Skeleton className="h-96 rounded-xl" />;
   if (timeline.isError && !timeline.data) {
-    return (
-      <ErrorState
-        title="The timeline could not be loaded"
-        message={problemMessage(timeline.error)}
-        onRetry={() => void timeline.refetch()}
-        isRetrying={timeline.isFetching}
-      />
-    );
+    return <QueryErrorState title="The timeline could not be loaded" query={timeline} />;
   }
 
   return (
     <Timeline
-      entries={timeline.data.pages.flatMap((page) => page.events)}
+      entries={entries}
       now={now}
       kind={kind}
       onKindChange={setKind}
@@ -196,16 +192,7 @@ function CreativesView({ competitor, now }: { competitor: CompetitorDetail; now:
       </div>
     );
   }
-  if (live.isError) {
-    return (
-      <ErrorState
-        title="The ads could not be loaded"
-        message={problemMessage(live.error)}
-        onRetry={() => void live.refetch()}
-        isRetrying={live.isFetching}
-      />
-    );
-  }
+  if (live.isError) return <QueryErrorState title="The ads could not be loaded" query={live} />;
   if (live.data.creatives.length === 0) {
     return (
       <EmptyState
@@ -247,16 +234,7 @@ function ProductsView({ competitor }: { competitor: CompetitorDetail }) {
   const products = useQuery(productsQuery(competitor.id));
 
   if (products.isPending) return <Skeleton className="h-64 rounded-xl" />;
-  if (products.isError) {
-    return (
-      <ErrorState
-        title="The products could not be loaded"
-        message={problemMessage(products.error)}
-        onRetry={() => void products.refetch()}
-        isRetrying={products.isFetching}
-      />
-    );
-  }
+  if (products.isError) return <QueryErrorState title="The products could not be loaded" query={products} />;
   if (products.data.products.length === 0) {
     return (
       <EmptyState
@@ -427,13 +405,7 @@ export function CompetitorPage() {
             }
           />
         ) : (
-          <ErrorState
-            variant="page"
-            title="This competitor could not be loaded"
-            message={problemMessage(competitor.error)}
-            onRetry={() => void competitor.refetch()}
-            isRetrying={competitor.isFetching}
-          />
+          <QueryErrorState variant="page" title="This competitor could not be loaded" query={competitor} />
         )}
       </PageFrame>
     );

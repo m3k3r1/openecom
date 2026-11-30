@@ -2,6 +2,7 @@
 // a query with a key, so a change can mark what it touched as out of date.
 
 import { infiniteQueryOptions, type QueryClient, queryOptions } from '@tanstack/react-query';
+import { MINUTE_MS } from '../../shared/time';
 import type {
   AgentTokenCreatedResponse,
   AgentTokenListResponse,
@@ -22,13 +23,11 @@ import type {
 import { api } from './api';
 
 /** The signed-in user, as the sign-in service gives it. */
-export interface SessionUser {
+interface SessionUser {
   id: string;
   email: string;
   name: string;
 }
-
-const MINUTE_MS = 60 * 1000;
 
 /**
  * Where the install and the workspace stand. The app loads it first. It is
@@ -56,10 +55,17 @@ export const competitorsQuery = queryOptions({
   queryFn: ({ signal }) => api<CompetitorListResponse>('/api/competitors', { signal }),
 });
 
+/** The first part of the key of everything that is read for one competitor. */
+const COMPETITOR_KEY = 'competitor';
+
+function competitorPath(id: string): string {
+  return `/api/competitors/${encodeURIComponent(id)}`;
+}
+
 export function competitorQuery(id: string) {
   return queryOptions({
-    queryKey: ['competitor', id],
-    queryFn: ({ signal }) => api<CompetitorResponse>(`/api/competitors/${encodeURIComponent(id)}`, { signal }),
+    queryKey: [COMPETITOR_KEY, id],
+    queryFn: ({ signal }) => api<CompetitorResponse>(competitorPath(id), { signal }),
   });
 }
 
@@ -70,13 +76,13 @@ export function competitorQuery(id: string) {
  */
 export function timelineQuery(id: string, kind?: TimelineEventType) {
   return infiniteQueryOptions({
-    queryKey: ['competitor', id, 'timeline', kind ?? 'all'],
+    queryKey: [COMPETITOR_KEY, id, 'timeline', kind ?? 'all'],
     queryFn: ({ pageParam, signal }) => {
       const query = new URLSearchParams();
       if (kind !== undefined) query.set('kind', kind);
       if (pageParam !== null) query.set('cursor', pageParam);
       const asked = query.size > 0 ? `?${query}` : '';
-      return api<TimelineResponse>(`/api/competitors/${encodeURIComponent(id)}/timeline${asked}`, { signal });
+      return api<TimelineResponse>(`${competitorPath(id)}/timeline${asked}`, { signal });
     },
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
@@ -85,19 +91,16 @@ export function timelineQuery(id: string, kind?: TimelineEventType) {
 
 export function creativesQuery(id: string, state?: 'live' | 'stopped') {
   return queryOptions({
-    queryKey: ['competitor', id, 'creatives', state ?? 'all'],
+    queryKey: [COMPETITOR_KEY, id, 'creatives', state ?? 'all'],
     queryFn: ({ signal }) =>
-      api<CreativeListResponse>(
-        `/api/competitors/${encodeURIComponent(id)}/creatives${state ? `?state=${state}` : ''}`,
-        { signal },
-      ),
+      api<CreativeListResponse>(`${competitorPath(id)}/creatives${state ? `?state=${state}` : ''}`, { signal }),
   });
 }
 
 export function productsQuery(id: string) {
   return queryOptions({
-    queryKey: ['competitor', id, 'products'],
-    queryFn: ({ signal }) => api<ProductListResponse>(`/api/competitors/${encodeURIComponent(id)}/products`, { signal }),
+    queryKey: [COMPETITOR_KEY, id, 'products'],
+    queryFn: ({ signal }) => api<ProductListResponse>(`${competitorPath(id)}/products`, { signal }),
   });
 }
 
@@ -148,11 +151,11 @@ export interface CompetitorChangeInput {
 }
 
 export function changeCompetitor(id: string, changes: CompetitorChangeInput) {
-  return api<CompetitorResponse>(`/api/competitors/${encodeURIComponent(id)}`, { method: 'PATCH', body: changes });
+  return api<CompetitorResponse>(competitorPath(id), { method: 'PATCH', body: changes });
 }
 
 export function removeCompetitor(id: string) {
-  return api(`/api/competitors/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  return api(competitorPath(id), { method: 'DELETE' });
 }
 
 export function changeSettings(changes: { name?: string; timeZone?: string }) {
@@ -220,10 +223,10 @@ export function revokeAgentToken(id: string) {
  */
 export function watchlistChanged(client: QueryClient): Promise<void> {
   return Promise.all([
-    client.invalidateQueries({ queryKey: ['competitors'] }),
-    client.invalidateQueries({ queryKey: ['competitor'] }),
-    client.invalidateQueries({ queryKey: ['app-state'] }),
-    client.invalidateQueries({ queryKey: ['usage'] }),
+    client.invalidateQueries({ queryKey: competitorsQuery.queryKey }),
+    client.invalidateQueries({ queryKey: [COMPETITOR_KEY] }),
+    client.invalidateQueries({ queryKey: appStateQuery.queryKey }),
+    client.invalidateQueries({ queryKey: usageQuery.queryKey }),
   ]).then(() => undefined);
 }
 

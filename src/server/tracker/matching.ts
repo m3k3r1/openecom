@@ -4,6 +4,7 @@
 // here makes a request: the caller reads or searches, and these functions
 // work on what came back.
 
+import { MAX_SEARCH_TEXT } from '../../shared/limits';
 import type { PageSummary } from '../../shared/types';
 import type { Creative } from '../vexqo/types';
 
@@ -18,9 +19,6 @@ const SECOND_LEVEL_LABELS = new Set(['co', 'com', 'net', 'org']);
 // so the path says nothing about the page.
 const NUMBERED_PROFILE_PATH = 'profile.php';
 
-// The data source takes a search text of 100 characters at most.
-const MAX_SEARCH_TEXT = 100;
-
 /** Parses an address a person typed, with or without `https://` in front. */
 function parseAddress(text: string): URL | null {
   const given = text.trim();
@@ -33,14 +31,6 @@ function parseAddress(text: string): URL | null {
   }
 }
 
-/** The domain an address is on, in lower case and with no `www.`. Null when it is on none. */
-function domainOf(address: string): string | null {
-  const url = parseAddress(address);
-  if (!url) return null;
-  const host = url.hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, '');
-  return DOMAIN.test(host) ? host : null;
-}
-
 /**
  * The identity of a store: its domain, however the address was written. An
  * address with `www.`, a bare domain and the address of a page of the store
@@ -48,7 +38,10 @@ function domainOf(address: string): string | null {
  * store of its own. Returns null for a text that names no domain.
  */
 export function normaliseStoreAddress(address: string): string | null {
-  return domainOf(address);
+  const url = parseAddress(address);
+  if (!url) return null;
+  const host = url.hostname.toLowerCase().replace(/\.$/, '').replace(/^www\./, '');
+  return DOMAIN.test(host) ? host : null;
 }
 
 /**
@@ -141,7 +134,7 @@ export function pageWithProfile(creatives: Creative[], profileAddress: string): 
 
 /** The domains a creative leads to, each once. */
 function linkedDomains(creative: Creative): Set<string> {
-  return new Set(creative.links.flatMap((link) => domainOf(link) ?? []));
+  return new Set(creative.links.flatMap((link) => normaliseStoreAddress(link) ?? []));
 }
 
 /**
@@ -191,7 +184,7 @@ export function pageLinkingTo(creatives: Creative[], storeDomain: string): PageS
 
 /** Names the product a link leads to, by its store and handle. Null for a link that is no product page. */
 function productKey(link: string): string | null {
-  const domain = domainOf(link);
+  const domain = normaliseStoreAddress(link);
   const url = parseAddress(link);
   if (domain === null || url === null) return null;
   const handle = /(?:^|\/)products\/([^/]+)/.exec(url.pathname)?.[1];

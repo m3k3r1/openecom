@@ -1,13 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { type FormEvent, useId, useState } from 'react';
-import { AUTH_LINK_CLASS, AuthCard, AuthInput, AuthSubmit } from '../components/auth-page';
+import { AUTH_LINK_CLASS, AuthCard, AuthField, AuthInput, AuthSubmit } from '../components/auth-page';
 import { FieldError, FieldHint } from '../components/ui/label';
 import { Skeleton } from '../components/ui/skeleton';
 import { appStateQuery } from '../lib/queries';
-import { sessionChanged, sessionProblemMessage, signUp } from '../lib/session';
-
-const MIN_PASSWORD_LENGTH = 8;
+import {
+  MIN_PASSWORD_LENGTH,
+  PASSWORD_TOO_SHORT,
+  sessionChanged,
+  sessionProblemMessage,
+  signUp,
+} from '../lib/session';
 
 export function SignUpPage() {
   const queryClient = useQueryClient();
@@ -53,16 +57,14 @@ export function SignUpPage() {
             Sign in
           </Link>
         }
-      >
-        {null}
-      </AuthCard>
+      />
     );
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (password.length < MIN_PASSWORD_LENGTH) {
-      setProblem(`The password is too short. Use at least ${MIN_PASSWORD_LENGTH} characters.`);
+      setProblem(PASSWORD_TOO_SHORT);
       return;
     }
     setPending(true);
@@ -89,33 +91,25 @@ export function SignUpPage() {
       footer={first ? undefined : signInLink}
     >
       <form onSubmit={submit} className="space-y-4" noValidate>
-        <div>
-          <label htmlFor={nameId} className="sr-only">
-            Name
-          </label>
-          <AuthInput
-            id={nameId}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Name"
-            autoComplete="name"
-            required
-          />
-        </div>
-        <div>
-          <label htmlFor={emailId} className="sr-only">
-            Email address
-          </label>
-          <AuthInput
-            id={emailId}
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="Email address"
-            autoComplete="email"
-            required
-          />
-        </div>
+        <AuthField
+          label="Name"
+          id={nameId}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="Name"
+          autoComplete="name"
+          required
+        />
+        <AuthField
+          label="Email address"
+          id={emailId}
+          type="email"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          placeholder="Email address"
+          autoComplete="email"
+          required
+        />
         <div className="space-y-1.5">
           <label htmlFor={passwordId} className="sr-only">
             Password

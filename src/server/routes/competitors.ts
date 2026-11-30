@@ -9,8 +9,8 @@
 
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
+import { COUNTRY_PATTERN, MAX_REFRESH_INTERVAL_HOURS } from '../../shared/limits';
 import type {
-  ApiError,
   CompetitorAddedResponse,
   CompetitorListResponse,
   CompetitorPreviewResponse,
@@ -21,27 +21,20 @@ import type {
 } from '../../shared/types';
 import type { AppDeps } from '../app';
 import { type AppEnv, currentSession, currentWorkspaceId, requireSession } from '../auth/workspace';
-import type { Env } from '../env';
 import { isSampleCompetitorId, readsSampleData, type SampleData, sampleData } from '../sample/data';
 import {
   addCompetitor,
   CompetitorError,
   getCompetitor,
   listCompetitors,
-  previewCompetitor,
   removeCompetitor,
   updateCompetitor,
 } from '../tracker/competitors';
 import { listCreatives } from '../tracker/creatives';
+import { previewCompetitor } from '../tracker/preview';
 import { listProducts } from '../tracker/products';
 import { listTimeline, parseTimelineCursor, parseTimelineKind, TIMELINE_KINDS } from '../tracker/timeline';
-import { answerProblems, RequestProblem, readBody, sourceProblem, withoutKeyProblem } from './problems';
-
-/** What to answer for an error of the watchlist or the data source that a user can act on. Null for any other error. */
-function problemOf(error: unknown, mode: Env['APP_MODE']): ApiError | null {
-  if (error instanceof CompetitorError) return withoutKeyProblem({ code: error.code, message: error.message }, mode);
-  return sourceProblem(error, mode);
-}
+import { answerProblems, RequestProblem, readBody, userProblem } from './problems';
 
 // Each message below continues a sentence that starts with the field's name.
 // A field the web app has no value for may be left out or sent as null.
@@ -54,7 +47,7 @@ const optionalText = (max: number) =>
 const country = z
   .string({ error: 'must be a two-letter country code or ALL' })
   .trim()
-  .regex(/^(?:all|[a-z]{2})$/i, { error: 'must be a two-letter country code or ALL' })
+  .regex(COUNTRY_PATTERN, { error: 'must be a two-letter country code or ALL' })
   .transform((value) => value.toUpperCase());
 
 const pageFields = {
@@ -95,7 +88,7 @@ const changeBody = z.object({
     .int({ error: 'must be a whole number of hours' })
     .min(1, { error: 'must be at least 1' })
     // The estimate works in months of 30 days, so an interval ends there.
-    .max(720, { error: 'must be at most 720, which is 30 days' })
+    .max(MAX_REFRESH_INTERVAL_HOURS, { error: `must be at most ${MAX_REFRESH_INTERVAL_HOURS}, which is 30 days` })
     .optional(),
   paused: z.boolean({ error: 'must be true or false' }).optional(),
   store: optionalText(2048),
@@ -109,7 +102,7 @@ function noSuchCompetitor(): RequestProblem {
 export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' | 'vexqo'>) {
   const routes = new Hono<AppEnv>();
 
-  routes.onError(answerProblems((error) => problemOf(error, env.APP_MODE)));
+  routes.onError(answerProblems((error) => userProblem(error, env.APP_MODE, CompetitorError)));
 
   /**
    * The sample set, for a request that reads it. That is a request with no
@@ -137,7 +130,6 @@ export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' 
     }
   }
 
-  // Looks a competitor up and saves nothing. The credits it costs are recorded under the user.
   routes.post('/preview', requireSession, async (c) => {
     const workspaceId = currentWorkspaceId(c);
     const input = await readBody(c, previewBody);
@@ -175,8 +167,6 @@ export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' 
     return c.json({ competitor } satisfies CompetitorResponse);
   });
 
-  // The timeline, the newest entries first. `cursor` is the `nextCursor` of the
-  // page before. `kind` narrows it to the entries of one type, over its whole length.
   routes.get('/:id/timeline', (c) => {
     const given = c.req.query('cursor');
     const cursor = given === undefined ? null : parseTimelineCursor(given);
@@ -197,7 +187,6 @@ export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' 
     return c.json(page satisfies TimelineResponse);
   });
 
-  // The creatives: all of them, or with `state` only those that are `live` or `stopped`.
   routes.get('/:id/creatives', (c) => {
     const state = c.req.query('state');
     if (state !== undefined && state !== 'live' && state !== 'stopped') {
@@ -210,7 +199,6 @@ export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' 
     return c.json({ creatives } satisfies CreativeListResponse);
   });
 
-  // The products the creatives lead to, with what the last check of each found.
   routes.get('/:id/products', (c) => {
     const id = c.req.param('id');
     const sample = sampleFor(c);

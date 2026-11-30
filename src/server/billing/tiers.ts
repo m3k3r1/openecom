@@ -12,8 +12,7 @@
 // docs/hosted.md has the default set.
 
 import { z } from 'zod';
-
-const MICROS_PER_CENT = 10_000;
+import { MICROS_PER_CENT } from '../../shared/money';
 
 /** One subscription tier. */
 export interface BillingTier {

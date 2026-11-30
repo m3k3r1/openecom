@@ -8,14 +8,12 @@
 
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { MAX_DAILY_CREDIT_LIMIT, MAX_TOKEN_NAME_CHARACTERS } from '../../shared/limits';
 import type { AgentTokenCreatedResponse, AgentTokenListResponse } from '../../shared/types';
 import type { AppDeps } from '../app';
 import { createAgentToken, listAgentTokens, revokeAgentToken } from '../auth/tokens';
 import { type AppEnv, currentWorkspaceId, requireSession } from '../auth/workspace';
 import { answerProblems, RequestProblem, readBody } from './problems';
-
-// A limit above this is a mistake in the form more likely than a wish.
-const MAX_DAILY_CREDIT_LIMIT = 1_000_000;
 
 // Each message below continues a sentence that starts with the field's name.
 const createBody = z
@@ -24,12 +22,13 @@ const createBody = z
       .string({ error: 'must be text' })
       .trim()
       .min(1, { error: 'must not be empty' })
-      .max(100, { error: 'is too long' }),
+      .max(MAX_TOKEN_NAME_CHARACTERS, { error: 'is too long' }),
     maySpend: z.boolean({ error: 'must be true or false' }).default(false),
     dailyCreditLimit: z
       .number({ error: 'must be a whole number of credits' })
       .int({ error: 'must be a whole number of credits' })
       .min(1, { error: 'must be at least 1' })
+      // A limit above this is a mistake in the form more likely than a wish.
       .max(MAX_DAILY_CREDIT_LIMIT, { error: `must be at most ${MAX_DAILY_CREDIT_LIMIT}` })
       .nullish(),
   })
@@ -48,8 +47,6 @@ export function agentTokenRoutes({ db }: Pick<AppDeps, 'db'>) {
     return c.json({ tokens } satisfies AgentTokenListResponse);
   });
 
-  // Makes a token. It is read-only unless `maySpend` is true, and then it
-  // needs the credits it may spend in a day.
   routes.post('/', requireSession, async (c) => {
     const workspaceId = currentWorkspaceId(c);
     const body = await readBody(c, createBody);

@@ -56,7 +56,6 @@ export type CreativeMedia =
 
 /** One creative, mapped from the record the data source returns. */
 export interface Creative {
-  /** The id Meta's library gives the creative. */
   libraryId: string;
   pageId: string | null;
   pageName: string | null;
@@ -116,7 +115,6 @@ export interface ProductVariant {
   available: boolean | null;
 }
 
-/** One Shopify product, as its store shows it at the time of the read. */
 export interface ShopifyProduct {
   /** The product's address without a variant or tracking parameters. */
   url: string | null;

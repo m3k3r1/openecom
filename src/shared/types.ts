@@ -306,7 +306,6 @@ export interface ProductChange {
   after: ProductValues;
 }
 
-/** One entry of a competitor's timeline. */
 export interface TimelineEntry {
   id: string;
   type: TimelineEventType;
@@ -372,7 +371,6 @@ export interface CreativeListResponse {
  */
 export type CreditState = 'ok' | 'key_refused' | 'out_of_credits';
 
-/** What the app state says about the workspace of the session. */
 export interface WorkspaceAppState {
   id: string;
   name: string;

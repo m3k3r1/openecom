@@ -2,10 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { AddCompetitorButton } from '../components/add-competitor';
 import { CompetitorCard } from '../components/competitor-card';
 import { isOnFirstLoad } from '../components/competitor-state';
-import { EmptyState, ErrorState } from '../components/empty-state';
+import { EmptyState, QueryErrorState } from '../components/empty-state';
 import { PageFrame, PageHeader } from '../components/page-header';
 import { Skeleton } from '../components/ui/skeleton';
-import { problemMessage } from '../lib/api';
 import { competitorsQuery } from '../lib/queries';
 
 const FIRST_LOAD_POLL_MS = 5000;
@@ -39,14 +38,7 @@ export function WatchlistPage() {
 
       {competitors.isPending ? <LoadingCards /> : null}
 
-      {competitors.isError ? (
-        <ErrorState
-          title="The watchlist could not be loaded"
-          message={problemMessage(competitors.error)}
-          onRetry={() => void competitors.refetch()}
-          isRetrying={competitors.isFetching}
-        />
-      ) : null}
+      {competitors.isError ? <QueryErrorState title="The watchlist could not be loaded" query={competitors} /> : null}
 
       {list && list.length === 0 ? (
         <EmptyState

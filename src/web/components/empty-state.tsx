@@ -1,5 +1,6 @@
 import { CircleAlert, Inbox, type LucideIcon, SearchX } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { problemMessage } from '../lib/api';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 import { Button } from './ui/button';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyIcon, EmptyTitle } from './ui/empty';
@@ -104,5 +105,32 @@ export function ErrorState({
       {title ? <AlertDescription>{message}</AlertDescription> : null}
       {button ? <div className="col-start-2 mt-2">{button}</div> : null}
     </Alert>
+  );
+}
+
+/**
+ * The `ErrorState` of a query that failed: the sentence of its failure, and a
+ * retry that reads it again. `prefix` is a sentence that goes before it.
+ */
+export function QueryErrorState({
+  query,
+  title,
+  prefix,
+  variant,
+}: {
+  query: { error: unknown; isFetching: boolean; refetch: () => unknown };
+  title?: string;
+  prefix?: string;
+  variant?: 'inline' | 'card' | 'page';
+}) {
+  const message = problemMessage(query.error);
+  return (
+    <ErrorState
+      title={title}
+      message={prefix ? `${prefix} ${message}` : message}
+      onRetry={() => void query.refetch()}
+      isRetrying={query.isFetching}
+      variant={variant}
+    />
   );
 }

@@ -1,11 +1,6 @@
-// One competitor on the watchlist: its name, its store and page, how many ads
-// it runs now, what changed in the last seven days, when it was last
-// refreshed, and its state. Everything it shows comes with the watchlist
-// itself, so a card asks the server for nothing.
-
 import { Link } from '@tanstack/react-router';
 import type { CompetitorSummary } from '../../shared/types';
-import { formatNumber, formatRelative } from '../lib/format';
+import { formatNumber, formatRelative, pageName } from '../lib/format';
 import { CompetitorBadges, isOnFirstLoad, staleSentence } from './competitor-state';
 import { CreativeMedia, creativeName } from './creative-card';
 
@@ -20,7 +15,7 @@ function Stat({ label, value }: { label: string; value: number }) {
 
 function storeAndPage(competitor: CompetitorSummary): string {
   const store = competitor.storeDomain ?? 'No store, ads only';
-  const page = competitor.page ? (competitor.page.name ?? `Page ${competitor.page.id}`) : 'No page yet';
+  const page = competitor.page ? pageName(competitor.page) : 'No page yet';
   return `${store} · ${page}`;
 }
 

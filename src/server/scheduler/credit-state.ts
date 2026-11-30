@@ -14,6 +14,7 @@
 // failure stops every workspace at once: `ServerAccountWatch` keeps that one.
 
 import { eq, ne } from 'drizzle-orm';
+import { HOUR_MS } from '../../shared/time';
 import type { CreditState } from '../../shared/types';
 import type { AppDeps } from '../app';
 import { type Database, writeTransaction } from '../db/client';
@@ -22,7 +23,12 @@ import { VexqoError } from '../vexqo/errors';
 import type { RequestContext, VexqoAccount } from '../vexqo/types';
 
 // How long a stopped workspace waits between two looks at its account.
-const RECHECK_MS = 60 * 60 * 1000;
+const RECHECK_MS = HOUR_MS;
+
+/** When the refused request did not say what it needed, one credit is the least it can have been. */
+function balanceCovers(balance: number | null, creditsNeeded: number | null): boolean {
+  return balance !== null && balance >= (creditsNeeded ?? 1);
+}
 
 /** The credit state of a workspace, with the credits that `out_of_credits` waits for. */
 export interface CreditStanding {
@@ -80,8 +86,7 @@ export function accountAnswered(
       .get();
     if (!current) throw new Error(`No workspace has the id ${workspaceId}`);
 
-    // When the refused request did not say what it needed, one credit is the least it can have been.
-    const covered = account.balance !== null && account.balance >= (current.creditsNeeded ?? 1);
+    const covered = balanceCovers(account.balance, current.creditsNeeded);
     const lifted = current.creditState === 'key_refused' || (current.creditState === 'out_of_credits' && covered);
     const standing: CreditStanding = lifted ? { creditState: 'ok', creditsNeeded: null } : current;
 
@@ -147,7 +152,6 @@ export async function recheckStoppedAccounts(
       const account = await answerOf(() => provided.client.readAccount(context));
       if (account) accountAnswered(db, workspaceId, account, now);
     }),
-    // The server's own account, when it is the one that failed.
     (async () => {
       if (!serverAccount?.lookDue(now)) return;
       const account = await answerOf(() => vexqo.readServerAccount());
@@ -213,9 +217,7 @@ export function createServerAccountWatch(tellOperator: (failure: ServerAccountFa
     },
     answered(account) {
       if (!current) return;
-      // When the refused request did not say what it needed, one credit is the least it can have been.
-      const covered = account.balance !== null && account.balance >= (current.creditsNeeded ?? 1);
-      if (current.kind === 'key_refused' || covered) current = null;
+      if (current.kind === 'key_refused' || balanceCovers(account.balance, current.creditsNeeded)) current = null;
     },
     lookDue(now) {
       if (!current || lookedAt + RECHECK_MS > now) return false;

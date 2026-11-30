@@ -31,19 +31,16 @@ export function useCreditRate(): number | null {
   return billed && data ? data.rateMicrosPerCredit : null;
 }
 
-/** Starts the checkout of a subscription to a tier, and returns the address of the payment page. */
 export async function startSubscriptionCheckout(tierId: string): Promise<string> {
   const { url } = await api<BillingRedirectResponse>('/api/billing/checkout/subscription', { body: { tierId } });
   return url;
 }
 
-/** Starts the checkout of a top-up, and returns the address of the payment page. */
 export async function startTopupCheckout(topupId: string): Promise<string> {
   const { url } = await api<BillingRedirectResponse>('/api/billing/checkout/topup', { body: { topupId } });
   return url;
 }
 
-/** Returns the address of the payment provider's own pages for the plan and the invoices. */
 export async function openCustomerPortal(): Promise<string> {
   const { url } = await api<BillingRedirectResponse>('/api/billing/portal', { method: 'POST' });
   return url;
@@ -59,7 +56,6 @@ export interface PendingCheckout {
 // It is kept for the tab, so it is there when the payment page sends the browser back.
 const PENDING_KEY = 'billing-checkout';
 
-/** Notes a checkout as the browser leaves for the payment page. */
 export function rememberCheckout(kind: PendingCheckout['kind'], state: BillingStateResponse): void {
   const pending: PendingCheckout = { kind, topupMicros: state.topupMicros };
   try {

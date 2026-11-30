@@ -5,18 +5,11 @@
 
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { ApiError, DiscoverSearchResponse } from '../../shared/types';
+import type { DiscoverSearchResponse } from '../../shared/types';
 import type { AppDeps } from '../app';
 import { type AppEnv, currentWorkspaceId, requireSession } from '../auth/workspace';
 import { DiscoverError, searchByKeyword } from '../discover/search';
-import type { Env } from '../env';
-import { answerProblems, readBody, sourceProblem, withoutKeyProblem } from './problems';
-
-/** What to answer for an error of the search or the data source that a user can act on. Null for any other error. */
-function problemOf(error: unknown, mode: Env['APP_MODE']): ApiError | null {
-  if (error instanceof DiscoverError) return withoutKeyProblem({ code: error.code, message: error.message }, mode);
-  return sourceProblem(error, mode);
-}
+import { answerProblems, readBody, userProblem } from './problems';
 
 // The shape only. The search itself checks what the values may be.
 const searchBody = z.object({
@@ -28,7 +21,7 @@ const searchBody = z.object({
 export function discoverRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' | 'vexqo'>) {
   const routes = new Hono<AppEnv>();
 
-  routes.onError(answerProblems((error) => problemOf(error, env.APP_MODE)));
+  routes.onError(answerProblems((error) => userProblem(error, env.APP_MODE, DiscoverError)));
 
   routes.post('/search', requireSession, async (c) => {
     const workspaceId = currentWorkspaceId(c);

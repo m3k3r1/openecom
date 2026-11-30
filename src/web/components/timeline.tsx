@@ -39,7 +39,7 @@ import { Button } from './ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 
 /** The entries of one day, the newest first. */
-export interface DayGroup {
+interface DayGroup {
   /** The day as `YYYY-MM-DD`, in the browser's time zone. */
   key: string;
   /** A moment of the day, to write its date from. */
@@ -47,7 +47,7 @@ export interface DayGroup {
   entries: TimelineEntry[];
 }
 
-export interface GroupedTimeline {
+interface GroupedTimeline {
   /** The changes a refresh found, by day, the newest day first. */
   days: DayGroup[];
   /** The entries of the first load, by day, the newest day first. */
@@ -301,7 +301,7 @@ function Day({
   );
 }
 
-export interface TimelineProps {
+interface TimelineProps {
   /** The entries loaded so far, in any order. With a `kind` other than `all`, they are of that kind already. */
   entries: TimelineEntry[];
   /** The time the run of a live ad is counted to, in milliseconds since 1970. */

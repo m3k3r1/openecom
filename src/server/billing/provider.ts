@@ -6,6 +6,8 @@
 // never takes a payload's word for a payment. It asks `readPayments` and
 // grants from the answer.
 
+import { DAY_MS } from '../../shared/time';
+
 /** Who a checkout is for. */
 export interface CheckoutCustomer {
   workspaceId: string;
@@ -41,7 +43,6 @@ export interface StartedCheckout {
   customerId: string;
 }
 
-/** One invoice the provider reports as paid. */
 export interface PaidInvoice {
   id: string;
   /** The subscription the invoice bills. Null for an invoice of no subscription. */
@@ -54,7 +55,6 @@ export interface PaidInvoice {
   paidAt: number;
 }
 
-/** One checkout payment the provider reports as completed and paid. */
 export interface CompletedPayment {
   id: string;
   /** What was paid before tax, in cents. */
@@ -91,7 +91,6 @@ export interface BillingProvider {
   startTopupCheckout(input: TopupCheckout): Promise<StartedCheckout>;
   /** Opens the provider's portal, where the customer changes or cancels the plan, and returns its address. */
   openPortal(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
-  /** Reads a customer's subscriptions, paid invoices and completed checkout payments. */
   readPayments(customerId: string): Promise<CustomerPayments>;
 }
 
@@ -214,7 +213,7 @@ export function createFakeBillingProvider(): FakeBillingProvider {
         subscriptionId,
         priceId: invoice.priceId,
         periodEndAt: invoice.periodEndAt,
-        paidAt: invoice.paidAt ?? invoice.periodEndAt - 30 * 24 * 60 * 60 * 1000,
+        paidAt: invoice.paidAt ?? invoice.periodEndAt - 30 * DAY_MS,
       };
       held.paidInvoices.push(paid);
       return paid;

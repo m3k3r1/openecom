@@ -3,7 +3,7 @@
 // must then write nothing twice. So every event gets a key that names the
 // change, and a second event with the key of a first is dropped.
 
-import type { ProductValues } from '../../shared/types';
+import type { ProductValues, TimelineEventType } from '../../shared/types';
 import type { Database } from '../db/client';
 import { timelineEvent } from '../db/schema';
 
@@ -11,7 +11,7 @@ export interface CreativeEvent {
   competitorId: string;
   workspaceId: string;
   creativeId: string;
-  type: 'creative_started' | 'creative_stopped';
+  type: Extract<TimelineEventType, 'creative_started' | 'creative_stopped'>;
   /** When the change happened, by the library's own date where it has one. */
   happenedAt: number;
   /** When the refresh found the change. */
@@ -26,7 +26,7 @@ export interface ProductEvent {
   competitorId: string;
   workspaceId: string;
   productId: string;
-  type: 'price_changed' | 'availability_changed';
+  type: Extract<TimelineEventType, 'price_changed' | 'availability_changed'>;
   /**
    * When the check found the change. A store gives no date for a change, so
    * the event is dated by the check as well.

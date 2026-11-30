@@ -1,9 +1,9 @@
 // How the web app writes dates, lengths of time, prices, counts and amounts
 // of money. Dates and numbers follow the browser's language and time zone.
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const HOUR_MS = 60 * 60 * 1000;
-const MINUTE_MS = 60 * 1000;
+import { MICROS_PER_CENT, MICROS_PER_DOLLAR } from '../../shared/money';
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '../../shared/time';
+import type { PageSummary } from '../../shared/types';
 
 const dayFormat = new Intl.DateTimeFormat(undefined, {
   weekday: 'short',
@@ -31,22 +31,18 @@ export function dayKey(at: number): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-/** A day with its weekday, such as "Mon, 23 Nov 2026". */
 export function formatDay(at: number): string {
   return dayFormat.format(at);
 }
 
-/** A date with no weekday, such as "23 Nov 2026". */
 export function formatDate(at: number): string {
   return shortDateFormat.format(at);
 }
 
-/** The time of day, such as "09:30". */
 export function formatTime(at: number): string {
   return timeFormat.format(at);
 }
 
-/** A date with its time of day. */
 export function formatDateTime(at: number): string {
   return dateTimeFormat.format(at);
 }
@@ -85,7 +81,6 @@ export function formatSpan(from: number, to: number): string {
   return days < 1 ? 'less than a day' : plural(days, 'day');
 }
 
-/** A whole number with the browser's digit grouping. */
 export function formatNumber(value: number): string {
   return numberFormat.format(value);
 }
@@ -94,9 +89,6 @@ export function formatNumber(value: number): string {
 export function formatCredits(credits: number): string {
   return plural(credits, 'credit');
 }
-
-const MICROS_PER_DOLLAR = 1_000_000;
-const MICROS_PER_CENT = 10_000;
 
 // The hosted version charges in US dollars, so an amount is written the US way in every browser.
 const dollarFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
@@ -190,6 +182,16 @@ export function hostOf(address: string): string {
   }
 }
 
+/** The text with its first letter as a capital. */
+export function sentenceCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** What a page is called: its name, or "Page" with its ID when the name is not known. */
+export function pageName(page: Pick<PageSummary, 'id' | 'name'>): string {
+  return page.name ?? `Page ${page.id}`;
+}
+
 /** The last part of a product address, in words, for a product whose name is not known. */
 export function productLabel(product: { name: string | null; url: string }): string {
   if (product.name) return product.name;
@@ -200,5 +202,3 @@ export function productLabel(product: { name: string | null; url: string }): str
     return product.url;
   }
 }
-
-export { DAY_MS, HOUR_MS };

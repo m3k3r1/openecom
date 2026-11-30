@@ -7,19 +7,16 @@
 
 import { type QueryClient, queryOptions, skipToken } from '@tanstack/react-query';
 import { BUNDLED_CREDIT_PRICES, listCredits } from '../../shared/credits';
-import type { DiscoverCreative, DiscoverGroup, DiscoverSearchResponse } from '../../shared/types';
+import { byStart } from '../../shared/discover';
+import { SEARCH_PAGE_SIZE } from '../../shared/limits';
+import type { DiscoverGroup, DiscoverSearchResponse } from '../../shared/types';
 import { ApiProblem, api, problemMessage } from './api';
 
 /** How many ads one search reads, and one "Load more" after it. The server reads as many. */
-export const SEARCH_SIZE = 30;
+export const SEARCH_SIZE = SEARCH_PAGE_SIZE;
 
 /** What one search costs, and one "Load more", by the public price list. */
 export const SEARCH_CREDITS = listCredits(SEARCH_SIZE, BUNDLED_CREDIT_PRICES);
-
-/** The oldest start first. A creative with no start date goes last. */
-function byStart(a: DiscoverCreative, b: DiscoverCreative): number {
-  return (a.startedAt ?? Number.POSITIVE_INFINITY) - (b.startedAt ?? Number.POSITIVE_INFINITY);
-}
 
 /**
  * Adds the groups of a later answer to the ones held. The answer to a cursor

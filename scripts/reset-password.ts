@@ -11,11 +11,10 @@
 // Like a reset by email, it signs the account out everywhere, revokes the
 // agent tokens of its workspace and removes the workspace's Slack address.
 
-import { existsSync } from 'node:fs';
 import { createAuth, PasswordResetError, resetPassword } from '../src/server/auth/auth';
 import { openDatabase } from '../src/server/db/client';
 import { loadEnv } from '../src/server/env';
-import { commandLine } from './command-line';
+import { commandLine, loadDotEnv } from './command-line';
 
 const [email, newPassword, ...rest] = process.argv.slice(2);
 if (!email || !newPassword || rest.length > 0) {
@@ -24,9 +23,7 @@ if (!email || !newPassword || rest.length > 0) {
   process.exit(1);
 }
 
-// `pnpm dev` and `pnpm start` read .env from the folder they run in, and so
-// does this. A setting that is already in the environment wins.
-if (existsSync('.env')) process.loadEnvFile('.env');
+loadDotEnv();
 
 const env = loadEnv();
 const database = openDatabase(env.DATA_DIR);

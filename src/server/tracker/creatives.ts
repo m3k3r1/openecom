@@ -7,15 +7,16 @@
 // `stopped` is confirmed, by that look or by the library's own list of
 // stopped creatives.
 
-import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { CreativeLink, CreativeMediaItem, CreativeSummary } from '../../shared/types';
 import type { Database } from '../db/client';
 import { competitor, creative, creativeLink, creativeMedia, mediaFile, product } from '../db/schema';
-import type { Creative, CreativeList } from '../vexqo/types';
+import type { Creative, CreativeList, CreativeState } from '../vexqo/types';
 import { recordCreativeEvent } from './events';
 import { classifyLinks, normaliseDestination } from './links';
 import { mediaSourcesOf, renewMediaSources } from './media';
 import { productSummary } from './products';
+import { ownsCompetitor, stillRunning } from './queries';
 
 type CompetitorRow = typeof competitor.$inferSelect;
 type CreativeRow = typeof creative.$inferSelect;
@@ -36,7 +37,7 @@ function addCreative(
   tx: Database,
   tracked: CompetitorRow,
   seen: Creative,
-  state: 'live' | 'stopped',
+  state: CreativeState,
   at: Sighting,
 ): string {
   const { id } = tx
@@ -326,21 +327,11 @@ export function listCreatives(
   db: Database,
   workspaceId: string,
   competitorId: string,
-  state?: 'live' | 'stopped',
+  state?: CreativeSummary['state'],
 ): CreativeSummary[] | null {
-  const owned = db
-    .select({ id: competitor.id })
-    .from(competitor)
-    .where(and(eq(competitor.workspaceId, workspaceId), eq(competitor.id, competitorId)))
-    .get();
-  if (!owned) return null;
+  if (!ownsCompetitor(db, workspaceId, competitorId)) return null;
 
-  const inState =
-    state === undefined
-      ? undefined
-      : state === 'stopped'
-        ? eq(creative.state, 'stopped')
-        : ne(creative.state, 'stopped');
+  const inState = state === undefined ? undefined : state === 'stopped' ? eq(creative.state, 'stopped') : stillRunning;
   const rows = db
     .select()
     .from(creative)

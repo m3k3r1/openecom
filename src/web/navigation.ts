@@ -18,15 +18,14 @@ export interface NavItem {
   needsBilling?: boolean;
 }
 
-export interface NavGroup {
+interface NavGroup {
   label: string;
   items: NavItem[];
 }
 
-export const navGroups: NavGroup[] = [
+const navGroups: NavGroup[] = [
   {
     label: 'Overview',
-    // A competitor's page belongs to the watchlist.
     items: [{ to: '/', label: 'Watchlist', icon: LayoutGrid, activeOn: ['/competitors'] }],
   },
   {
@@ -56,7 +55,6 @@ export function navGroupsFor(appState: AppStateResponse | undefined): NavGroup[]
   }));
 }
 
-/** Whether an item is the one for the page at `pathname`. */
 export function isActiveItem(item: NavItem, pathname: string): boolean {
   const own = String(item.to);
   if (pathname === own) return true;

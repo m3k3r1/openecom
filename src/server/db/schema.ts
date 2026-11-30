@@ -82,7 +82,6 @@ export const workspaceMember = sqliteTable(
       .default('admin'),
   },
   (table) => [
-    // A user belongs to one workspace.
     uniqueIndex('workspace_member_user_unique').on(table.userId),
     index('workspace_member_workspace_idx').on(table.workspaceId),
   ],
@@ -148,7 +147,6 @@ export const creative = sqliteTable(
     id: id(),
     competitorId: competitorRef(),
     workspaceId: workspaceRef(),
-    /** The id Meta's library gives the creative. */
     libraryId: text('library_id').notNull(),
     state: text('state', { enum: ['live', 'missing', 'stopped'] }).notNull(),
     /** The start time the library reports. */
@@ -348,7 +346,6 @@ export const refreshRun = sqliteTable(
   (table) => [index('refresh_run_competitor_time_idx').on(table.competitorId, table.startedAt)],
 );
 
-/** One row for each request to the data source. */
 export const usageEntry = sqliteTable(
   'usage_entry',
   {
@@ -385,7 +382,6 @@ export const digestSettings = sqliteTable('digest_settings', {
   emailEnabled: integer('email_enabled', { mode: 'boolean' }).notNull().default(false),
   emailAddress: text('email_address'),
   slackEnabled: integer('slack_enabled', { mode: 'boolean' }).notNull().default(false),
-  /** The Slack webhook address, encrypted. */
   slackWebhookEncrypted: text('slack_webhook_encrypted'),
   /** Events observed up to this time have gone out by email. */
   emailWatermarkAt: integer('email_watermark_at'),
@@ -408,14 +404,12 @@ export const digestDelivery = sqliteTable(
   (table) => [index('digest_delivery_workspace_time_idx').on(table.workspaceId, table.attemptedAt)],
 );
 
-/** The subscription and balances of a workspace on the hosted version. */
 export const billingAccount = sqliteTable(
   'billing_account',
   {
     workspaceId: text('workspace_id')
       .primaryKey()
       .references(() => workspace.id, { onDelete: 'cascade' }),
-    /** The payment provider's id for the customer. */
     customerId: text('customer_id'),
     subscriptionId: text('subscription_id'),
     tier: text('tier'),
@@ -432,7 +426,6 @@ export const billingAccount = sqliteTable(
   (table) => [uniqueIndex('billing_account_customer_unique').on(table.customerId)],
 );
 
-/** The ledger of balance changes. Each change is one row. */
 export const balanceEntry = sqliteTable(
   'balance_entry',
   {

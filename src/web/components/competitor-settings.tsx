@@ -5,7 +5,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Info } from 'lucide-react';
-import { type FormEvent, type ReactNode, useId, useState } from 'react';
+import { type FormEvent, useId, useState } from 'react';
 import type { CompetitorDetail } from '../../shared/types';
 import { problemMessage } from '../lib/api';
 import { useCreditRate } from '../lib/billing';
@@ -19,6 +19,7 @@ import {
 } from '../lib/queries';
 import { CountrySelect } from './country-select';
 import { SectionHeader } from './page-header';
+import { SettingRow } from './setting-row';
 import { Alert, AlertDescription } from './ui/alert';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './ui/dialog';
@@ -30,17 +31,8 @@ const SAMPLE_REASON = 'This is sample data, so it cannot be changed or removed.'
 const INTERVAL_HOURS = [6, 12, 24, 48, 72, 168];
 const HOURS_IN_30_DAYS = 720;
 
-function SettingRow({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-      <div className="min-w-0 flex-1 basis-56">
-        <p className="text-sm">{label}</p>
-        {hint ? <p className="mt-1 text-sm text-muted-foreground">{hint}</p> : null}
-      </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>
-    </div>
-  );
-}
+/** The change that is on its way to the server. */
+type PendingChange = 'schedule' | 'country' | 'store' | 'pause' | 'remove';
 
 export function CompetitorSettings({ competitor }: { competitor: CompetitorDetail }) {
   const queryClient = useQueryClient();
@@ -50,7 +42,7 @@ export function CompetitorSettings({ competitor }: { competitor: CompetitorDetai
   const reasonId = useId();
   const describedBy = sample ? reasonId : undefined;
 
-  const [pending, setPending] = useState<string | null>(null);
+  const [pending, setPending] = useState<PendingChange | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [country, setCountry] = useState(competitor.country);
   const [store, setStore] = useState(competitor.storeDomain ?? '');
@@ -59,10 +51,9 @@ export function CompetitorSettings({ competitor }: { competitor: CompetitorDetai
   // What a refresh costs comes with the usage figures. A sample competitor has none.
   const usage = useQuery({ ...usageQuery, enabled: !sample });
   const cost = usage.data?.competitors.find((one) => one.id === competitor.id);
-  // On a server that bills the account, a number of credits comes with its dollar amount.
   const rate = useCreditRate();
 
-  async function change(what: string, changes: CompetitorChangeInput): Promise<boolean> {
+  async function change(what: PendingChange, changes: CompetitorChangeInput): Promise<boolean> {
     setPending(what);
     setProblem(null);
     try {

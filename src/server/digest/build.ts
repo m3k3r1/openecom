@@ -8,10 +8,11 @@
 // upper limit is the send time, so a digest that goes out a little late holds
 // what the one on time would have held.
 
-import { and, asc, eq, gt, inArray, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, lte } from 'drizzle-orm';
+import { DAY_MS } from '../../shared/time';
 import type { Database } from '../db/client';
 import { competitor, creative, product, timelineEvent } from '../db/schema';
-import { listCompetitors } from '../tracker/competitors';
+import { listStaleCompetitors } from '../tracker/competitors';
 
 /** The most event lines a competitor gets. The rest are counted. */
 export const MAX_LINES_PER_COMPETITOR = 10;
@@ -19,7 +20,8 @@ export const MAX_LINES_PER_COMPETITOR = 10;
 // How much of an ad's text names the ad, when it has no title.
 const LABEL_LENGTH = 80;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** How often a digest goes out, for a workspace that has digests on. */
+export type DigestFrequency = 'daily' | 'weekly';
 
 export type DigestLine =
   | { kind: 'started'; label: string; isRestart: boolean }
@@ -41,7 +43,7 @@ export interface DigestSection {
 }
 
 export interface Digest {
-  frequency: 'daily' | 'weekly';
+  frequency: DigestFrequency;
   /** The time zone that dates in the digest are written in. */
   timeZone: string;
   after: number;
@@ -58,7 +60,7 @@ export interface DigestInput {
   /** The address of the app. Every link starts with it. */
   appUrl: string;
   timeZone: string;
-  frequency: 'daily' | 'weekly';
+  frequency: DigestFrequency;
   /** The channel's watermark: events observed up to this time went out already. */
   after: number;
   /** The send time this digest is for. */
@@ -104,7 +106,6 @@ function availabilityOf(values: { available?: boolean | null; state?: string } |
   return values?.available === false || values?.state === 'out_of_stock' ? ('out of stock' as const) : ('available' as const);
 }
 
-/** The link to a competitor's timeline. */
 export function timelineLink(appUrl: string, competitorId: string): string {
   return `${appUrl.replace(/\/+$/, '')}/competitors/${encodeURIComponent(competitorId)}`;
 }
@@ -125,6 +126,11 @@ export function formatMoment(time: number, timeZone: string): string {
     minute: '2-digit',
     hourCycle: 'h23',
   }).format(time);
+}
+
+/** How the heading of a digest and the subject of its email start. */
+export function frequencyLabel(frequency: DigestFrequency): string {
+  return frequency === 'daily' ? 'Daily' : 'Weekly';
 }
 
 function ranFor(days: number | null): string {
@@ -265,36 +271,14 @@ export function buildDigest(db: Database, input: DigestInput): Digest | null {
     }
   }
 
-  // The stale competitors. The summary says whether the competitor is stale
-  // by the same rule as the watchlist, so a digest and the watchlist agree.
-  const stale = listCompetitors(db, workspaceId, until).filter((summary) => summary.isStale);
-  const notified = new Map(
-    stale.length === 0
-      ? []
-      : db
-          .select({ id: competitor.id, staleNotifiedAt: competitor.staleNotifiedAt })
-          .from(competitor)
-          .where(
-            and(
-              eq(competitor.workspaceId, workspaceId),
-              inArray(
-                competitor.id,
-                stale.map((summary) => summary.id),
-              ),
-            ),
-          )
-          .all()
-          .map((row) => [row.id, row.staleNotifiedAt]),
-  );
   const staleCompetitorIds: string[] = [];
-  for (const summary of stale) {
-    const told = notified.get(summary.id) ?? null;
-    const needsNotice =
-      told === null || (summary.lastSuccessAt !== null && summary.lastSuccessAt > told) || told > after;
+  for (const stale of listStaleCompetitors(db, workspaceId)) {
+    const told = stale.staleNotifiedAt;
+    const needsNotice = told === null || (stale.lastSuccessAt !== null && stale.lastSuccessAt > told) || told > after;
     if (!needsNotice) continue;
-    staleCompetitorIds.push(summary.id);
-    const section = sectionOf(summary.id, summary.name);
-    section.lines.unshift({ kind: 'stale', lastSuccessAt: summary.lastSuccessAt });
+    staleCompetitorIds.push(stale.id);
+    const section = sectionOf(stale.id, stale.name);
+    section.lines.unshift({ kind: 'stale', lastSuccessAt: stale.lastSuccessAt });
   }
 
   if (sections.size === 0) return null;

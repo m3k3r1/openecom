@@ -9,7 +9,6 @@ const CHOICES: { value: ThemePreference; label: string; icon: ReactNode }[] = [
   { value: 'dark', label: 'Dark', icon: <Moon aria-hidden /> },
 ];
 
-/** The choice between the light theme, the dark theme and the system's own setting. */
 export function ThemeChoice() {
   const preference = useThemePreference();
   return <Segmented label="Theme" items={CHOICES} value={preference} onChange={setThemePreference} />;
