@@ -94,6 +94,7 @@ export function createStripeProvider(stripe: Stripe, options: { portalConfigurat
       const customerId = await customerFor(input);
       const session = await stripe.checkout.sessions.create({
         mode: 'subscription',
+        adaptive_pricing: { enabled: false },
         branding_settings: { display_name: productName },
         integration_identifier: 'openecom-hosted-qmrxvntp',
         customer: customerId,

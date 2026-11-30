@@ -77,6 +77,7 @@ describe('a subscription checkout', () => {
         path: '/v1/checkout/sessions',
         fields: {
           mode: 'subscription',
+          'adaptive_pricing[enabled]': 'false',
           'branding_settings[display_name]': 'OpenEcom',
           integration_identifier: 'openecom-hosted-qmrxvntp',
           customer: 'cus_new',

@@ -65,6 +65,18 @@ Open <http://localhost:3000>, create the first admin account, and add your [Vexq
 
 [Installation, settings, backups and updates →](docs/self-hosting.md)
 
+## Vexqo API key
+
+You need a [Vexqo](https://vexqo.dev) API key to use live Meta ad and Shopify product data in a self-hosted OpenEcom install.
+
+1. [Create a Vexqo account and get your API key](https://dashboard.vexqo.dev).
+2. Open **Settings** in OpenEcom and enter your key.
+3. Add a competitor. OpenEcom shows the estimated credit cost before you confirm.
+
+Your key is stored encrypted in your own database. You pay Vexqo for the API credits you use; OpenEcom's self-hosted software is free. [See credit costs and examples](docs/data-costs.md).
+
+The [hosted version](https://openseo.vexqo.dev/#hosted) includes managed Vexqo access, so hosted users do not need a separate API key.
+
 ## What does it cost?
 
 The self-hosted software is free. You pay for your server and the Vexqo API credits you use. All ad, product and search data comes from Vexqo.
