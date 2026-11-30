@@ -7,7 +7,7 @@
     <title>OpenEcom · Your competitors' ads, next to their products</title>
     <meta
       name="description"
-      content="OpenEcom is a free, open-source tracker for online stores. It shows which Meta ads your competitors run, which products those ads sell and what those products cost. You run it on your own server with your own Vexqo API key."
+      content="Track your competitors' Meta ads, Shopify prices and product changes. Use OpenEcom hosted, or self-host the open-source app with your own Vexqo API key."
     />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="OpenEcom · Your competitors' ads, next to their products" />
@@ -19,7 +19,6 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <!-- REPOSITORY LINK: the repository is not published yet. Each of the four links marked data-repository-link points to "#". Put the repository's address in their href. -->
     <div class="wrap">
       <header class="site-header">
         <a class="brand" href="#top">
@@ -32,7 +31,8 @@
         </a>
         <nav aria-label="Sections">
           <a href="#features">What it tracks</a>
-          <a class="repository" href="#" data-repository-link>GitHub</a>
+          <a href="#hosted">Hosted</a>
+          <a class="repository" href="https://github.com/m3k3r1/openecom" data-repository-link>GitHub</a>
         </nav>
         <a class="button small" href="#get">Get it</a>
       </header>
@@ -41,6 +41,11 @@
         <section class="hero">
           <a class="pill" href="#get">Open source</a>
           <h1>Your competitors' ads, <br class="wide-only" />next to their products</h1>
+          <p class="hero-copy">Track new creatives, price changes and stock. Use it hosted, or run it yourself.</p>
+          <div class="hero-actions">
+            <a class="button" href="#hosted" data-hosted-link>Use hosted</a>
+            <a class="button secondary" href="#get">Self-host for free</a>
+          </div>
         </section>
 
         <section class="demo" aria-label="A sketch of the app that you can click around in">
@@ -135,7 +140,7 @@
           <div class="section-head with-action">
             <div>
               <h2>What it tracks</h2>
-              <p>And if you miss something, <a href="#" data-repository-link>fork it</a>.</p>
+              <p>And if you miss something, <a href="https://github.com/m3k3r1/openecom" data-repository-link>fork it</a>.</p>
             </div>
             <button type="button" class="pill" id="demos-toggle" aria-pressed="false" hidden>Pause the demos</button>
           </div>
@@ -278,9 +283,9 @@
 
             <article class="tile">
               <div class="copy">
-                <h3>Your server, your key</h3>
+                <h3>Know what each refresh costs</h3>
                 <p>
-                  Your own install and your own Vexqo API key. What a store will cost shows before you add it.
+                  See an estimate before you add a competitor. Hosted plans include usage; self-hosted installs use your Vexqo credits.
                 </p>
               </div>
               <div class="v v-estimate" aria-hidden="true" data-demo="estimate">
@@ -306,14 +311,28 @@
           </div>
         </section>
 
+        <section id="hosted" class="hosted-section">
+          <div class="section-head">
+            <h2>Your watchlist. We run it.</h2>
+            <p>No Docker, server or API key. Create an account, choose a plan and add your competitors.</p>
+          </div>
+          <div class="hosted-includes">
+            <span>Scheduled refreshes</span><span>Stored creative history</span><span>Shopify product tracking</span><span>Email and Slack digests</span>
+          </div>
+          <p id="hosted-status" role="status">The hosted service is being prepared. You can explore the demo above or self-host below.</p>
+          <div class="plan-grid" id="hosted-plans" hidden></div>
+          <p class="usage-note" id="hosted-usage" hidden>Every plan has the same tracking features. Monthly usage resets each billing period. Extra top-ups carry over. When your balance runs out, refreshes pause and your history stays readable.</p>
+          <p class="hosted-links"><a href="#get">Prefer your own server? Self-host for free.</a><a href="#hosted" id="hosted-sign-in" hidden>Already have an account? Sign in</a></p>
+        </section>
+
         <section id="get" class="closing">
           <svg class="closing-mark" width="92" height="78" viewBox="0 0 26 22" fill="none" aria-hidden="true">
             <circle cx="7.5" cy="14" r="5.5" stroke="currentColor" stroke-width="1.3" />
             <circle cx="18.5" cy="14" r="5.5" stroke="currentColor" stroke-width="1.3" />
             <path d="M5 8.5 7.4 3h2.9v5.5M21 8.5 18.6 3h-2.9v5.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
-          <h2>Get <span data-product-name>OpenEcom</span></h2>
-          <p>Free and open source. You need Docker with the Compose plugin.</p>
+          <h2>Run <span data-product-name>OpenEcom</span> yourself</h2>
+          <p>Free, open-source software. Bring your own server and Vexqo API key. Data usage is paid separately.</p>
           <div class="code">
             <button type="button" class="copy-button" id="copy-start" data-label="Copy" data-done="Copied">Copy</button>
             <pre><code id="start-code">git clone &lt;repository&gt; tracker
@@ -326,7 +345,7 @@ docker compose up -d --build</code></pre>
             <code>http://localhost:3000</code>. The app opens on sample data until you enter a Vexqo API key.
           </p>
           <p class="get">
-            <a class="button" href="#" data-repository-link>View the repository</a>
+            <a class="button" href="https://github.com/m3k3r1/openecom" data-repository-link>View the repository</a>
             <span class="pill">MIT licence</span>
           </p>
         </section>
@@ -334,7 +353,7 @@ docker compose up -d --build</code></pre>
 
       <footer>
         <p class="footer-links">
-          <a href="#" data-repository-link>Repository</a>
+          <a href="https://github.com/m3k3r1/openecom" data-repository-link>Repository</a>
           <a href="https://vexqo.dev" rel="noopener">Data from the Vexqo API</a>
           <span>MIT licence</span>
         </p>
@@ -555,6 +574,8 @@ docker compose up -d --build</code></pre>
       <p class="m-digest-line"><i></i><span><span data-part="lead"></span><b data-part="label"></b></span></p>
     </template>
 
+    <script src="config.js"></script>
+    <script src="hosted.js"></script>
     <script src="data.js"></script>
     <script src="app.js"></script>
   </body>

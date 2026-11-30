@@ -197,7 +197,7 @@ docker compose exec app node dist/server/reset-password.js you@example.com 'the 
 
 The command reads the same settings as the server, so it needs `APP_SECRET` in `.env` or in the environment. It works while the server runs.
 
-A reset signs the account out everywhere, revokes its agent tokens and removes its Slack address. Set those up again afterwards. Your shell keeps the command with the password in its history, so remove that line.
+A reset signs the account out everywhere, revokes its agent tokens and clears its email and Slack digest destinations. Set those up again afterwards. Your shell keeps the command with the password in its history, so remove that line.
 
 ## Other commands
 

@@ -21,6 +21,21 @@ import { BASE_URL, STORE_DOMAIN, STORE_PAGE_ID, STORE_PAGE_NAME } from './shared
 // What one credit costs an account of the test install, in millionths of a dollar. It is the default of the setting.
 const RATE = 3136;
 
+test('hosted signup goes straight to plans without asking for an API key', async ({ page }) => {
+  await control(page.request, 'reset', { hostedBilling: true });
+  const offers = await page.request.get('/api/plans');
+  expect(offers.headers()['access-control-allow-origin']).toBe('*');
+  expect(await offers.json()).toMatchObject({ available: true, tiers: [{ id: 'starter' }, { id: 'growth' }] });
+  expect(await offers.text()).not.toContain('price_fake');
+  await page.goto('/sign-up');
+  await page.getByLabel('Name', { exact: true }).fill('Hosted Customer');
+  await page.getByLabel('Email address', { exact: true }).fill('hosted-new@example.test');
+  await page.getByLabel('Password', { exact: true }).fill('a long preview password');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await expect(page).toHaveURL(`${BASE_URL}/billing`);
+  await expect(page.getByRole('button', { name: 'Subscribe to Starter' })).toBeVisible();
+});
+
 const CHECKOUT_ADDRESS = /^https:\/\/pay\.example\.test\/checkout\/cs_fake_\d+$/;
 const PORTAL_ADDRESS = /^https:\/\/pay\.example\.test\/portal\/cus_fake_\d+$/;
 

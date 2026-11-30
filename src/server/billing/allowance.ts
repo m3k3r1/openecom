@@ -17,7 +17,7 @@
 import { eq } from 'drizzle-orm';
 import { dataSourceName } from '../../shared/name';
 import { type Database, writeTransaction } from '../db/client';
-import { balanceEntry, billingAccount, workspace } from '../db/schema';
+import { balanceEntry, balanceHold, billingAccount, workspace } from '../db/schema';
 import type { Env } from '../env';
 import type { SendMail } from '../mail';
 import {
@@ -207,6 +207,7 @@ function hold(db: Database, workspaceId: string, maxCredits: number, rate: numbe
       fromTopup: cost - Math.min(allowance, cost),
       periodEndAt: account.periodEndAt,
     };
+    tx.insert(balanceHold).values(held).run();
     tx.update(billingAccount)
       .set({ allowanceMicros: allowance - held.fromAllowance, topupMicros: topup - held.fromTopup })
       .where(eq(billingAccount.workspaceId, workspaceId))
@@ -236,6 +237,7 @@ function hold(db: Database, workspaceId: string, maxCredits: number, rate: numbe
  */
 function settle(db: Database, held: Held, costMicros: number, now: number): void {
   writeTransaction(db, (tx) => {
+    if (!tx.select().from(balanceHold).where(eq(balanceHold.id, held.id)).get()) return;
     const account = billingAccountOf(tx, held.workspaceId);
     if (!account) return;
     const unspent = held.fromAllowance + held.fromTopup - costMicros;
@@ -268,6 +270,18 @@ function settle(db: Database, held: Held, costMicros: number, now: number): void
         createdAt: now,
       })
       .run();
+    tx.delete(balanceHold).where(eq(balanceHold.id, held.id)).run();
+  });
+}
+
+/** Run once at startup, before accepting requests or starting the scheduler. */
+export function recoverBalanceHolds(db: Database, now: number): number {
+  return writeTransaction(db, (tx) => {
+    const pending = tx.select().from(balanceHold).all();
+    // A lost response cannot establish a customer charge. The operator pays
+    // any provider cost; the customer's unused top-ups retain their source.
+    for (const held of pending) settle(tx, held, 0, now);
+    return pending.length;
   });
 }
 
@@ -339,9 +353,10 @@ function applied(tx: Database, reference: string): boolean {
  *
  * - The invoice that counts is the paid invoice of a running subscription
  *   whose period ends last. It sets the tier and the period end, and the
- *   first time it is seen it sets the allowance to the amount of its tier.
- *   What was left of the allowance before is gone, and the top-up balance
- *   stays. An invoice of an earlier period changes nothing.
+ *   first invoice of a new period replaces the old allowance. Within a
+ *   period, an upgrade grants only the increase above its highest allowance
+ *   so far. Spent usage and the top-up balance stay. An invoice of an earlier
+ *   period changes nothing.
  * - A completed payment adds its amount to the top-up balance when it is a
  *   top-up of this workspace: it carries the top-up mark and the id of the
  *   workspace, and it belongs to no invoice.
@@ -360,13 +375,17 @@ export function applyPayments(
 ): void {
   const account = accountRow(tx, workspaceId);
   let { allowanceMicros, topupMicros: topup, periodEndAt, tier, subscriptionId } = account;
+  // Older installations did not store this total. Their last tier is the
+  // conservative baseline when the first invoice arrives after migration.
+  let periodGrantedMicros = account.periodGrantedMicros ??
+    billing.plan.tiers.find((one) => one.id === tier)?.includedUsageMicros ?? allowanceMicros;
   let grew = false;
 
   const record = (kind: 'grant' | 'topup', amountMicros: number, reference: string) =>
     tx.insert(balanceEntry).values({ workspaceId, kind, amountMicros, reference, createdAt: now }).run();
 
   const running = new Set(payments.subscriptions.filter((one) => one.active).map((one) => one.id));
-  const current = payments.paidInvoices
+  const invoices = payments.paidInvoices
     .flatMap((invoice) => {
       if (invoice.subscriptionId === null || !running.has(invoice.subscriptionId)) return [];
       const billed = billing.plan.tiers.find((one) => one.priceId === invoice.priceId);
@@ -381,14 +400,21 @@ export function applyPayments(
       return [{ invoice, billed, subscriptionId: invoice.subscriptionId }];
     })
     // A change of plan in the middle of a period bills the same period again, later.
-    .sort((a, b) => b.invoice.periodEndAt - a.invoice.periodEndAt || b.invoice.paidAt - a.invoice.paidAt)[0];
+    .sort((a, b) => b.invoice.periodEndAt - a.invoice.periodEndAt || b.invoice.paidAt - a.invoice.paidAt);
+  const current = invoices[0];
 
   if (current) {
     const reference = `invoice:${current.invoice.id}`;
     if (!applied(tx, reference)) {
-      record('grant', current.billed.includedUsageMicros - allowanceMicros, reference);
-      allowanceMicros = current.billed.includedUsageMicros;
-      grew = true;
+      const samePeriod = subscriptionId === current.subscriptionId && periodEndAt === current.invoice.periodEndAt;
+      const entitlement = Math.max(...invoices
+        .filter((one) => one.subscriptionId === current.subscriptionId && one.invoice.periodEndAt === current.invoice.periodEndAt)
+        .map((one) => one.billed.includedUsageMicros));
+      const change = samePeriod ? Math.max(0, entitlement - periodGrantedMicros) : entitlement - allowanceMicros;
+      record('grant', change, reference);
+      allowanceMicros += change;
+      periodGrantedMicros = samePeriod ? Math.max(periodGrantedMicros, entitlement) : entitlement;
+      grew = change > 0;
     }
     tier = current.billed.id;
     periodEndAt = current.invoice.periodEndAt;
@@ -410,6 +436,7 @@ export function applyPayments(
   tx.update(billingAccount)
     .set({
       allowanceMicros,
+      periodGrantedMicros,
       topupMicros: topup,
       periodEndAt,
       tier,

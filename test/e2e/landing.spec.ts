@@ -6,7 +6,8 @@
 import { pathToFileURL } from 'node:url';
 import type { Page } from '@playwright/test';
 import { blockLikeAnAdBlocker } from './blocker';
-import { expect, test } from './fixtures';
+import { control, expect, test } from './fixtures';
+import { BASE_URL } from './shared';
 
 const LANDING = pathToFileURL(new URL('../../landing/index.html', import.meta.url).pathname).href;
 const SAMPLE = `${LANDING}?set=sample`;
@@ -39,6 +40,34 @@ test('the landing page loads with the default data set and no error', async ({ p
   await expect(stores.first()).toHaveAccessibleName('Tarnfell Outdoor, 9 live ads');
   await expect(page.locator('#sketch-panel .tl-entry').first()).toBeVisible();
   expect(problems).toEqual([]);
+});
+
+test('hosted pricing loads from the app and stays usable on a narrow screen', async ({ page }) => {
+  await control(page.request, 'reset', { hostedBilling: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const problems = problemsOf(page);
+  await page.goto('/e2e/site/index.html?set=sample');
+  const plans = page.locator('#hosted-plans');
+  await expect(plans.getByRole('heading')).toHaveText(['Starter', 'Growth']);
+  await expect(plans.locator('.plan-price')).toHaveText(['$10.00 / month', '$30.00 / month']);
+  await expect(plans).toContainText('$36.00 of usage included each month.');
+  await expect(page.getByRole('link', { name: 'Use hosted', exact: true })).toHaveAttribute('href', `${BASE_URL}/sign-up`);
+  await page.getByRole('link', { name: 'Hosted', exact: true }).click();
+
+  const cards = await plans.locator('.plan-card').evaluateAll((elements) => elements.map((el) => {
+    const rect = el.getBoundingClientRect();
+    return { x: rect.x, y: rect.y, right: rect.right, bottom: rect.bottom, width: rect.width };
+  }));
+  const [first, second] = cards;
+  if (!first || !second) throw new Error('Expected two hosted plan cards');
+  expect(first.x).toBeGreaterThanOrEqual(0);
+  expect(first.width).toBeGreaterThan(250);
+  expect(first.right).toBeLessThanOrEqual(390);
+  expect(second.y).toBeGreaterThan(first.bottom);
+  expect(problems).toEqual([]);
+  await plans.getByRole('link', { name: 'Get started' }).first().click();
+  await expect(page).toHaveURL(`${BASE_URL}/sign-up`);
+  await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeVisible();
 });
 
 test('a click on a store changes the main area, and a click on a tab changes its content', async ({ page }) => {

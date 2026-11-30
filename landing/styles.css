@@ -218,6 +218,107 @@ button.pill {
   letter-spacing: -0.03em;
 }
 
+.hero-copy {
+  max-width: 600px;
+  margin: 24px auto 0;
+  color: var(--muted);
+}
+
+.hero-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.button.secondary {
+  background: transparent;
+  color: var(--fg);
+  border: 1px solid var(--line-strong);
+}
+
+.button.secondary:hover {
+  background: var(--raised);
+}
+
+/* Hosted plans */
+
+.hosted-section {
+  width: min(var(--column), 100% - 2 * var(--inset));
+  margin: 100px auto 0;
+  scroll-margin-top: 28px;
+}
+
+.hosted-section .section-head p {
+  max-width: 620px;
+}
+
+.hosted-includes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin: 24px 0;
+  font-size: 14px;
+}
+
+#hosted-status,
+.usage-note {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 16px;
+  margin: 24px 0;
+}
+
+.plan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 28px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--card);
+}
+
+.plan-card h3 {
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.plan-card p {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.plan-card .plan-price {
+  font-size: 26px;
+  color: var(--fg);
+  letter-spacing: -0.03em;
+}
+
+.plan-card .button {
+  margin-top: auto;
+  text-align: center;
+}
+
+.hosted-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin-top: 24px;
+  font-size: 14px;
+}
+
+.hosted-links a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 /* The sketch of the app */
 
 .demo {
@@ -2319,8 +2420,13 @@ footer a:hover {
     gap: 18px;
   }
 
-  .site-header nav a:not(.repository) {
+  .site-header nav a[href="#features"],
+  .site-header .repository {
     display: none;
+  }
+
+  .hosted-section {
+    margin-top: 64px;
   }
 
   .tile,

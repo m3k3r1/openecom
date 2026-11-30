@@ -7,7 +7,13 @@ import Stripe from 'stripe';
 import { type AppDeps, createApp } from './app';
 import { createAuth } from './auth/auth';
 import { tokenSpendGuard } from './auth/tokens';
-import { balanceGuard, createHostedBilling, type HostedBilling, hostedKeyRules } from './billing/allowance';
+import {
+  balanceGuard,
+  createHostedBilling,
+  type HostedBilling,
+  hostedKeyRules,
+  recoverBalanceHolds,
+} from './billing/allowance';
 import { createStripeProvider } from './billing/stripe';
 import { BillingPlanError } from './billing/tiers';
 import { openDatabase } from './db/client';
@@ -20,6 +26,7 @@ import { createVexqoProvider } from './vexqo/provider';
 
 const env = loadEnv();
 const database = openDatabase(env.DATA_DIR);
+recoverBalanceHolds(database.db, Date.now());
 const sendMail = env.mail && createMailer(env.mail);
 const auth = createAuth({ env, db: database.db, sendMail });
 
@@ -29,7 +36,9 @@ try {
   billing = createHostedBilling({
     env,
     sendMail,
-    provider: (settings) => createStripeProvider(new Stripe(settings.STRIPE_SECRET_KEY)),
+    provider: (settings) => createStripeProvider(new Stripe(settings.STRIPE_SECRET_KEY), {
+      portalConfigurationId: settings.STRIPE_PORTAL_CONFIGURATION_ID,
+    }),
   });
 } catch (error) {
   if (!(error instanceof BillingPlanError)) throw error;

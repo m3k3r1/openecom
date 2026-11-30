@@ -62,7 +62,7 @@ export function signUpOpen({ env, db }: { env: Pick<Env, 'APP_MODE'>; db: Databa
 /**
  * Ends every way into an account that was open before its password was
  * reset: the user's sessions, the agent tokens of the user's workspace, and
- * the workspace's Slack address. Email addresses are not verified, so a reset
+ * the workspace's digest destinations. Email addresses are not verified, so a reset
  * may hand an account to a new person, and whoever held it before must not
  * keep a way back in. Both reset paths call this.
  *
@@ -85,7 +85,7 @@ function endAccess(db: Database, userId: string, now: number): void {
       .where(and(eq(agentToken.workspaceId, member.workspaceId), isNull(agentToken.revokedAt)))
       .run();
     tx.update(digestSettings)
-      .set({ slackEnabled: false, slackWebhookEncrypted: null })
+      .set({ emailEnabled: false, emailAddress: null, slackEnabled: false, slackWebhookEncrypted: null })
       .where(eq(digestSettings.workspaceId, member.workspaceId))
       .run();
   });
@@ -128,7 +128,7 @@ export function createAuth({ env, db, sendMail }: AuthDeps) {
               'Someone asked to reset the password of your account. To choose a new password, open this link:',
               link.href,
               'The link works for one hour. A reset signs you out everywhere, revokes your agent tokens and ' +
-                'removes your Slack address, so you will set those up again.',
+                'removes your digest destinations, so you will set those up again.',
               'If you did not ask for this, ignore this mail. Your password stays as it is.',
             ].join('\n\n'),
           }).catch((error: unknown) => {
@@ -229,7 +229,7 @@ export class PasswordResetError extends Error {
 /**
  * Sets a new password for the account with this email address, for an
  * install with no mail server. scripts/reset-password.ts calls it. Like a
- * reset by email, it ends the account's sessions, agent tokens and Slack address.
+ * reset by email, it ends the account's sessions, agent tokens and digest destinations.
  */
 export async function resetPassword(
   { auth, db }: { auth: Auth; db: Database },

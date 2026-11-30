@@ -139,6 +139,7 @@ describe('migrations', () => {
     expect(tables.map(getTableName).sort()).toEqual([
       'agent_token',
       'balance_entry',
+      'balance_hold',
       'billing_account',
       'competitor',
       'creative',

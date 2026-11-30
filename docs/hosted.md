@@ -7,7 +7,7 @@ Nothing in the tracker is hosted-only. A self-hosted install has every feature e
 ## What an account goes through
 
 1. A new account sees sample data. It cannot add a competitor yet.
-2. It picks a tier and pays in Stripe Checkout. When Stripe reports the invoice as paid, the account gets the tier's usage allowance and sees its own, empty watchlist.
+2. Sign-up opens the plan picker, with a link back to sample data. It picks a tier and pays in Stripe Checkout. When Stripe reports the invoice as paid, the account gets the tier's usage allowance and sees its own, empty watchlist.
 3. Each request the app makes for the account takes its cost from the allowance.
 4. When the allowance is used up, the account can buy a top-up. Top-ups are spent after the allowance.
 5. When neither covers a request, refreshes stop for that account. What the app has stored stays readable. A top-up or the next paid period starts refreshes again.
@@ -35,6 +35,8 @@ The second group switches billing on. Set all four, or none.
 | `STRIPE_WEBHOOK_SECRET` | The signing secret of the webhook endpoint you register below. It starts with `whsec_`. |
 | `BILLING_TIERS` | The tiers and top-ups you sell, as JSON on one line. The shape is below. |
 | `OPERATOR_EMAIL` | Where the app writes to you when your own Vexqo key stops working. |
+
+Optionally set `STRIPE_PORTAL_CONFIGURATION_ID` to the `bpc_` identifier of this service's customer portal configuration. Without it, Stripe uses the account's default portal. Checkout displays the product name for subscriptions and usage top-ups.
 
 One more setting has a default.
 
@@ -124,12 +126,26 @@ The app keeps its own ledger. Stripe is not asked to meter anything.
 - **Holds.** Before a request is sent, the most it can cost is taken from the balance. When the answer is in, the account gets back what the request did not cost. A request that failed costs nothing. A request whose largest possible cost the balance does not cover is not sent.
 - **Two balances.** The allowance is spent first, then the top-up balance.
 - **A new period.** When the invoice of the next period is paid, the allowance is set to the tier's amount. What was left of the old allowance does not carry over. The top-up balance stays.
-- **A change of plan.** The new tier counts from the moment its invoice is paid. Until then the account keeps the allowance it has.
+- **A change of plan.** The new tier counts from the moment its invoice is paid. Within the same period, an upgrade adds only the difference above the highest allowance already granted. Usage already spent stays spent. A downgrade keeps the remaining allowance until the next period; switching back up cannot grant it twice.
 - **Every change is a row.** Each grant, top-up, hold, settlement and adjustment is one row in the ledger with a reference of its own, so nothing is applied twice.
 
 The app never takes a webhook event's word for a payment. An event only says which customer changed. The app then reads that customer's paid invoices, completed checkout payments and subscriptions from Stripe, and grants from what Stripe reports. A top-up is a checkout payment that the app itself started as a top-up for that workspace. A payment that belongs to an invoice pays for a subscription and never counts as a top-up.
 
-If the server stops while a request is on its way, the amount held for that request stays taken. The amounts are small. Give one back with the adjustment command when it matters.
+Pending reservations are stored with the balance they came from. On restart, before requests or scheduled work begin, the server releases each unfinished reservation once. Top-up amounts return to top-ups; allowance amounts return only if their period has not changed. The operator covers any provider cost whose response was lost. Holds from versions before this recovery feature have no stored split and still need an operator adjustment.
+
+## Preview the hosted flow locally
+
+Run `pnpm preview:hosted`, then open `http://127.0.0.1:3001`. This starts a separate, temporary install with invented data and simulated payments. It uses no live API key and never charges a card. The preview is bound to loopback and is not part of the production build. Do not expose it to the internet. Restarting it discards its accounts and data.
+
+Create an account, choose a plan, then use **Simulate successful payment**. The billing page confirms the plan. Add `fixture-trail.example` to test competitor tracking; scheduled refreshes use the local fixture. Top-ups and cancellation also have simulated pages.
+
+The existing self-hosted install can stay on port 3000. Serve `landing/` on port 8080 as usual; on localhost its hosted buttons and pricing connect to the preview on port 3001.
+
+## Connect the landing page
+
+Before publishing, set `appUrl` in `landing/config.js` to the public hosted app URL and `repositoryUrl` to the published repository. Prices are read from the app's public `GET /api/plans` endpoint and use the same tier configuration as checkout. Only public offer fields are returned, with no customer data or Stripe price identifiers. When no hosted app is configured, the page explains that the service is being prepared instead of linking to a nonexistent signup page.
+
+The production hosted service still needs a domain, persistent storage, the operator's Vexqo key, Stripe products and webhook, and a working mail sender. Verify checkout, renewal, top-up, cancellation and password reset with Stripe test mode and the actual mail sender before opening paid signups. The local simulated preview does not verify those integrations.
 
 ## When refreshes stop
 

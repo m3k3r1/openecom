@@ -72,7 +72,8 @@ export function SignUpPage() {
     try {
       await signUp({ name: name.trim(), email: email.trim(), password });
       await sessionChanged(queryClient);
-      void navigate({ to: '/' });
+      const state = await queryClient.fetchQuery(appStateQuery);
+      void navigate({ to: state.workspace?.billing ? '/billing' : '/' });
     } catch (error) {
       setProblem(sessionProblemMessage(error));
       setPending(false);
@@ -86,7 +87,7 @@ export function SignUpPage() {
       helperText={
         first
           ? 'The first account of this install is its admin. Sign-up closes once it exists.'
-          : 'Track your own competitors in a workspace of your own.'
+          : 'Your own workspace. No server or API key to set up.'
       }
       footer={first ? undefined : signInLink}
     >

@@ -370,7 +370,36 @@ describe('a sync of a customer', () => {
     });
     await hosted.deliverEvent(customerId, 'customer.subscription.updated');
 
-    expect(hosted.account()).toMatchObject({ tier: 'growth', periodEndAt, allowanceMicros: 36_000_000 });
+    expect(hosted.account()).toMatchObject({ tier: 'growth', periodEndAt, allowanceMicros: 36_000_000 - 2 * RATE });
+    // Switching down and back up cannot mint the same allowance twice.
+    hosted.payments.payInvoice(customerId, { priceId: 'price_fake_starter', periodEndAt, paidAt: invoice.paidAt + 11 * DAY_MS });
+    await hosted.deliverEvent(customerId);
+    await spendTwoCredits();
+    hosted.payments.payInvoice(customerId, { priceId: 'price_fake_growth', periodEndAt, paidAt: invoice.paidAt + 12 * DAY_MS });
+    await hosted.deliverEvent(customerId);
+    await hosted.deliverEvent(customerId);
+    expect(hosted.account()).toMatchObject({ tier: 'growth', allowanceMicros: 36_000_000 - 4 * RATE });
+  });
+
+  it('keeps the paid upgrade when its event arrives after a same-period downgrade', async () => {
+    const periodEndAt = hosted.clock.now() + 30 * DAY_MS;
+    const { customerId, invoice } = await hosted.subscribe(hosted.user, { periodEndAt });
+    await spendTwoCredits();
+    hosted.payments.payInvoice(customerId, {
+      priceId: 'price_fake_growth', periodEndAt, paidAt: invoice.paidAt + 10 * DAY_MS,
+    });
+    hosted.payments.payInvoice(customerId, {
+      priceId: 'price_fake_starter', periodEndAt, paidAt: invoice.paidAt + 11 * DAY_MS,
+    });
+
+    // Both paid invoices are first read together. The downgrade changes the
+    // tier, but cannot discard the allowance the customer already paid for.
+    await hosted.deliverEvent(customerId);
+    await hosted.deliverEvent(customerId);
+    expect(hosted.account()).toMatchObject({
+      tier: 'starter', allowanceMicros: 36_000_000 - 2 * RATE, periodGrantedMicros: 36_000_000,
+    });
+    expect(hosted.ledger().reduce((sum, row) => sum + row.amountMicros, 0)).toBe(36_000_000 - 2 * RATE);
   });
 
   it('grants nothing for a paid invoice whose price is no tier of the plan, and says so in the log', async () => {

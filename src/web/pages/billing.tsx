@@ -294,6 +294,12 @@ function Regions({
         </section>
       ) : (
         <section className="space-y-3" data-slot="billing-plans">
+          {subscriptionState === 'none' ? (
+            <div className="mb-6 space-y-2 text-sm text-muted-foreground">
+              <p>No server or API key needed. Every plan includes scheduled refreshes, creative history, product tracking and digests.</p>
+              <Link to="/" className="text-foreground underline underline-offset-4">Explore sample data first</Link>
+            </div>
+          ) : null}
           <SectionHeader
             title="Plans"
             hint="A plan is billed each month and includes an amount of usage. Usage is what the refreshes, the lookups and the searches of your account cost."

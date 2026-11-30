@@ -26,6 +26,7 @@ import { deflateSync } from 'node:zlib';
 import { createAdaptorServer, type HttpBindings } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
+import { html } from 'hono/html';
 import { createApp } from '../../src/server/app';
 import { adjustBalance, billingAccountOf } from '../../src/server/billing/allowance';
 import type { FakeBillingProvider } from '../../src/server/billing/provider';
@@ -38,7 +39,7 @@ import {
 import type { MediaAccess } from '../../src/server/tracker/media';
 import type { QueueTime } from '../../src/server/vexqo/queue';
 import type { AppStateResponse } from '../../src/shared/types';
-import { hostedBilling, signatureOf, type TestPlan } from '../billing';
+import { hostedBilling, signatureOf, TEST_PLAN, type TestPlan } from '../billing';
 import {
   createFakeVexqo,
   type FailOptions,
@@ -60,6 +61,11 @@ const APP_URL = `http://127.0.0.1:${PORT}`;
 const WEB_DIR = 'dist/web';
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
+const PREVIEW = process.env.HOSTED_PREVIEW === '1';
+if (PREVIEW && process.env.NODE_ENV === 'production') throw new Error('The hosted preview is for local development only.');
+const PREVIEW_PLAN: TestPlan = { ...TEST_PLAN, tiers: [...TEST_PLAN.tiers, {
+  id: 'scale', name: 'Scale', priceId: 'price_fake_scale', monthlyPriceCents: 10000, includedUsageMicros: 120000000,
+}] };
 
 function crc32(bytes: Uint8Array): number {
   let crc = 0xffffffff;
@@ -208,12 +214,29 @@ function startInstall(settings: Record<string, string> = {}): Install {
     { vexqoFetch: fake.fetch, time: instantClock() },
   );
   const deps = { ...test.deps, media };
+  if (PREVIEW && deps.billing) {
+    const provider = deps.billing.provider;
+    deps.billing.provider = {
+      ...provider,
+      async startSubscriptionCheckout(input) {
+        const result = await provider.startSubscriptionCheckout(input);
+        const tier = PREVIEW_PLAN.tiers.find((one) => one.priceId === input.priceId);
+        return { ...result, url: `${APP_URL}/preview/checkout?tier=${encodeURIComponent(tier?.id ?? '')}` };
+      },
+      async startTopupCheckout(input) {
+        const result = await provider.startTopupCheckout(input);
+        return { ...result, url: `${APP_URL}/preview/checkout?amount=${input.amountCents}` };
+      },
+      async openPortal() { return { url: `${APP_URL}/preview/checkout?portal=1` }; },
+    };
+  }
   const app = createApp(deps);
 
   // The same two lines as the production server: files of the built web app
   // first, and its index page for every other address that is no API path.
   app.use('*', serveStatic({ root: WEB_DIR }));
-  app.get('*', (c, next) => (c.req.path.startsWith('/api/') ? next() : c.html(indexHtml)));
+  const pageHtml = PREVIEW ? indexHtml.replace('</body>', '<div style="position:fixed;bottom:8px;left:50%;transform:translateX(-50%);z-index:100;pointer-events:none;background:#1c1c1c;color:#fff;padding:6px 12px;border:1px solid #555;border-radius:8px;font:12px system-ui;white-space:nowrap">Hosted preview · Simulated data and payments</div></body>') : indexHtml;
+  app.get('*', (c, next) => (c.req.path.startsWith('/api/') ? next() : c.html(pageHtml)));
 
   return {
     app,
@@ -227,9 +250,21 @@ function startInstall(settings: Record<string, string> = {}): Install {
   };
 }
 
-let install = startInstall();
+let install = startInstall(PREVIEW ? { ...hostedBilling(PREVIEW_PLAN), APP_URL } : {});
+if (PREVIEW) install.scheduler.start();
 
 const server = new Hono<{ Bindings: HttpBindings }>();
+
+// Serve the real marketing files with this test install as their hosted app.
+server.get('/e2e/site/config.js', (c) => c.body(
+  `window.openEcomSite = ${JSON.stringify({ appUrl: APP_URL, repositoryUrl: '' })};`,
+  200,
+  { 'Content-Type': 'application/javascript' },
+));
+server.use('/e2e/site/*', serveStatic({
+  root: 'landing',
+  rewriteRequestPath: (path) => path.replace('/e2e/site/', '/'),
+}));
 
 // Ends the install and starts a fresh one. `settings` adds to its environment.
 // `hostedBilling` makes it an install of the hosted version that sells the
@@ -392,6 +427,38 @@ server.post('/e2e/billing/balance', async (c) => {
   );
   return c.json({ ok: result.outcome === 'applied' || body.micros === left, outcome: result.outcome });
 });
+
+if (PREVIEW) {
+  server.get('/preview/checkout', (c) => {
+    const tier = PREVIEW_PLAN.tiers.find((one) => one.id === c.req.query('tier'));
+    const amount = Number(c.req.query('amount'));
+    const topup = PREVIEW_PLAN.topups.find((one) => one.amountCents === amount);
+    const portal = c.req.query('portal') === '1';
+    if (!tier && !topup && !portal) return c.text('No such preview checkout', 400);
+    return c.html(html`<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Local payment preview</title>
+      <body style="margin:0;background:#0d0d0d;color:#f2f2f2;font:16px/1.6 system-ui;display:grid;min-height:100dvh;place-items:center"><main style="max-width:440px;padding:32px">
+      <h1>${portal ? 'Subscription preview' : 'Checkout preview'}</h1><p>Local testing only. No card details, real payment or external requests.</p>
+      <p>${tier ? `${tier.name}: $${tier.monthlyPriceCents / 100}/month` : topup ? `$${topup.amountCents / 100} top-up` : 'The live app opens the Stripe customer portal here.'}</p>
+      <form method="post" action="/preview/pay"><input type="hidden" name="tier" value="${tier?.id ?? ''}"><input type="hidden" name="amount" value="${topup?.amountCents ?? ''}"><input type="hidden" name="portal" value="${portal ? '1' : ''}">
+      <button style="padding:12px 20px;border:0;border-radius:8px;cursor:pointer;font:inherit">${portal ? 'Simulate cancellation' : 'Simulate successful payment'}</button></form>
+      <p><a style="color:#aaa" href="/billing?checkout=cancelled">Back to billing</a></p><p>To test tracking, use fixture-trail.example after subscribing.</p></main></body></html>`);
+  });
+  server.post('/preview/pay', async (c) => {
+    if (c.req.header('origin') !== APP_URL) return c.text('Origin refused', 403);
+    const body = await c.req.parseBody();
+    const workspaceId = await workspaceOf(c.req.header('cookie'));
+    const customerId = install.payments.customerOf(workspaceId);
+    if (!customerId) return c.text('Start a checkout from the app first.', 409);
+    const tier = PREVIEW_PLAN.tiers.find((one) => one.id === body.tier);
+    const topup = PREVIEW_PLAN.topups.find((one) => one.amountCents === Number(body.amount));
+    if (body.portal === '1') install.payments.endSubscription(customerId);
+    else if (tier) install.payments.payInvoice(customerId, { priceId: tier.priceId, periodEndAt: Date.now() + 30 * DAY_MS });
+    else if (topup) install.payments.completePayment(customerId, { amountCents: topup.amountCents });
+    else return c.text('No such offer', 400);
+    await deliverEvent(customerId, body.portal === '1' ? 'customer.subscription.deleted' : 'invoice.paid');
+    return c.redirect(body.portal === '1' ? '/billing' : '/billing?checkout=success', 303);
+  });
+}
 
 server.all('*', (c) => install.app.fetch(c.req.raw, c.env));
 

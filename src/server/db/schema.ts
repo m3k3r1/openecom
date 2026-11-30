@@ -461,6 +461,8 @@ export const billingAccount = sqliteTable(
     periodEndAt: integer('period_end_at'),
     /** What is left of the period's allowance. */
     allowanceMicros: integer('allowance_micros').notNull().default(0),
+    /** Highest allowance granted in this period, even after a plan change. */
+    periodGrantedMicros: integer('period_granted_micros'),
     /** What is left of the top-ups the workspace bought. */
     topupMicros: integer('topup_micros').notNull().default(0),
   },
@@ -485,3 +487,12 @@ export const balanceEntry = sqliteTable(
     index('balance_entry_workspace_time_idx').on(table.workspaceId, table.createdAt),
   ],
 );
+
+/** Pending request reservations, recovered before the server accepts work. */
+export const balanceHold = sqliteTable('balance_hold', {
+  id: text('id').primaryKey(),
+  workspaceId: workspaceRef(),
+  fromAllowance: integer('from_allowance').notNull(),
+  fromTopup: integer('from_topup').notNull(),
+  periodEndAt: integer('period_end_at'),
+});

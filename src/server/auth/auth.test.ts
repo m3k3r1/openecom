@@ -262,6 +262,8 @@ function seedAccess(deps: AppDeps, workspaceId: string): void {
     .insert(digestSettings)
     .values({
       workspaceId,
+      emailEnabled: true,
+      emailAddress: 'previous-owner@example.test',
       slackEnabled: true,
       slackWebhookEncrypted: encryptSecret('https://hooks.slack.com/services/T0/B0/x', deps.env.APP_SECRET),
     })
@@ -273,6 +275,8 @@ function accessOf(deps: AppDeps, workspaceId: string) {
   const digest = deps.db.select().from(digestSettings).where(eq(digestSettings.workspaceId, workspaceId)).get();
   return {
     tokenRevokedAt: token?.revokedAt,
+    emailEnabled: digest?.emailEnabled,
+    emailAddress: digest?.emailAddress,
     slackEnabled: digest?.slackEnabled,
     slackWebhook: digest?.slackWebhookEncrypted,
   };
@@ -320,6 +324,8 @@ describe.each([
     expect(write.status).toBe(401);
     expect(accessOf(deps, ada.workspaceId)).toEqual({
       tokenRevokedAt: expect.any(Number),
+      emailEnabled: false,
+      emailAddress: null,
       slackEnabled: false,
       slackWebhook: null,
     });
@@ -342,6 +348,8 @@ describe.each([
     });
     expect(accessOf(deps, grace.workspaceId)).toEqual({
       tokenRevokedAt: null,
+      emailEnabled: true,
+      emailAddress: 'previous-owner@example.test',
       slackEnabled: true,
       slackWebhook: expect.stringMatching(/^v1:/),
     });

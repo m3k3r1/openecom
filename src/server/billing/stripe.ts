@@ -10,6 +10,7 @@
 // every later event about that customer leads back to the workspace.
 
 import type Stripe from 'stripe';
+import { productName } from '../../shared/name';
 import type {
   BillingProvider,
   CheckoutCustomer,
@@ -71,7 +72,7 @@ function completedPayment(session: Stripe.Checkout.Session): CompletedPayment {
  * Makes the provider on a Stripe SDK client. The server builds the client
  * from its secret key. A test passes a client whose requests go nowhere.
  */
-export function createStripeProvider(stripe: Stripe): BillingProvider {
+export function createStripeProvider(stripe: Stripe, options: { portalConfigurationId?: string } = {}): BillingProvider {
   /** The customer of a workspace, made on the first checkout. */
   async function customerFor(input: CheckoutCustomer): Promise<string> {
     if (input.customerId !== null) return input.customerId;
@@ -93,6 +94,8 @@ export function createStripeProvider(stripe: Stripe): BillingProvider {
       const customerId = await customerFor(input);
       const session = await stripe.checkout.sessions.create({
         mode: 'subscription',
+        branding_settings: { display_name: productName },
+        integration_identifier: 'openecom-hosted-qmrxvntp',
         customer: customerId,
         client_reference_id: input.workspaceId,
         line_items: [{ price: input.priceId, quantity: 1 }],
@@ -109,6 +112,8 @@ export function createStripeProvider(stripe: Stripe): BillingProvider {
       const mark = { workspaceId: input.workspaceId, kind: 'topup' };
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
+        branding_settings: { display_name: productName },
+        integration_identifier: 'openecom-hosted-qmrxvntp',
         customer: customerId,
         client_reference_id: input.workspaceId,
         line_items: [
@@ -117,7 +122,7 @@ export function createStripeProvider(stripe: Stripe): BillingProvider {
             price_data: {
               currency: CURRENCY,
               unit_amount: input.amountCents,
-              product_data: { name: 'Usage top-up' },
+              product_data: { name: `${productName} usage top-up` },
             },
           },
         ],
@@ -137,6 +142,7 @@ export function createStripeProvider(stripe: Stripe): BillingProvider {
       const portal = await stripe.billingPortal.sessions.create({
         customer: input.customerId,
         return_url: input.returnUrl,
+        ...(options.portalConfigurationId && { configuration: options.portalConfigurationId }),
       });
       return { url: portal.url };
     },

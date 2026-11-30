@@ -73,6 +73,18 @@ export function createApp(deps: AppDeps) {
 
   app.get('/api/health', (c) => c.json({ ok: true }));
 
+  // Public offers only. The separate marketing site reads these without a
+  // session, so its displayed prices come from the checkout configuration.
+  app.get('/api/plans', (c) => {
+    c.header('Access-Control-Allow-Origin', '*');
+    return c.json({
+      available: deps.billing !== undefined,
+      tiers: deps.billing?.plan.tiers.map(({ id, name, monthlyPriceCents, includedUsageMicros }) =>
+        ({ id, name, monthlyPriceCents, includedUsageMicros })) ?? [],
+      rateMicrosPerCredit: deps.billing?.rateMicrosPerCredit ?? null,
+    });
+  });
+
   // Sign-up, sign-in, sign-out and password reset. better-auth routes the
   // addresses below this one by itself.
   app.on(['GET', 'POST'], '/api/auth/*', handleAuth(deps));

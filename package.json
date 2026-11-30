@@ -12,6 +12,7 @@
     "dev": "tsx watch --env-file-if-exists=.env src/server/main.ts",
     "build": "vite build && vite build --ssr",
     "start": "NODE_ENV=production node --env-file-if-exists=.env dist/server/main.js",
+    "preview:hosted": "vite build && E2E_PORT=3001 HOSTED_PREVIEW=1 tsx test/e2e/server.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",

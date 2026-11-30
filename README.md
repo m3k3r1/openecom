@@ -1,127 +1,116 @@
 # OpenEcom
 
-A free, open-source tracker that shows which Meta ads your competitors run, which products those ads sell and what those products cost.
+> Open-source competitor tracking for Meta ads and Shopify products.
 
-![The watchlist with three sample stores](docs/images/watchlist.png)
+See the ads your competitors run, the products they sell, and the prices they change—all in one timeline. Keep a watchlist, get a digest of what changed, and let an AI agent review the history.
 
-The picture shows the built-in sample data. The three stores are invented.
+**[Website & interactive demo](https://openseo.vexqo.dev) · [Self-host](#self-hosting) · [Connect an AI agent](docs/agent-access.md)**
 
-## What it does
+![OpenEcom watchlist](docs/images/watchlist.png)
 
-- You add a competitor by its store address, its Facebook page, or both. From one of the two, the app proposes the other where it can find it, and you confirm it.
-- It reads each competitor's Meta ads on a schedule, once a day unless you change it, and keeps a dated timeline of the ads that started and stopped. A stopped ad stays viewable with its image or video and its text.
-- For each ad it shows the format, how many versions of the ad run and the countries it was shown in where the Ad Library says so, with a link to the ad in the Ad Library.
-- The Ad Library lists the versions of one ad as ads of their own. The app shows them as one card with their count, as one timeline entry for the versions that started or stopped on one day, and lists each version in the ad's detail, where you switch between them.
-- For each competitor it shows what the Ad Library says about the advertiser's page: its likes, its Instagram account and followers, whether it is verified, its category, its confirmed owner, when it was created and which countries it is managed from.
-- For an ad that links to a product on a Shopify store, it tracks the product's price and availability. Each change goes on the same timeline, next to the ads. A product link to the store's internal Shopify address, which ends in `.myshopify.com`, counts as a product of the store.
-- A product opens from the list of products. Its view shows the ads that lead to it, running and stopped, its price history, and what the store's Shopify data says about it: its brand, type, options, variants with their SKU, price and availability, tags, images and description. A rating and a quantity in stock show for the stores that publish them.
-- It sends a digest of what changed, daily or weekly, by email or to Slack.
-- A keyword search finds the advertisers behind matching ads and lists each one's longest-running ads first. You add one to the watchlist from the results.
-- An MCP endpoint and an agent skill let an AI agent read the history and write a review of it.
-- It runs on sample data until you enter a Vexqo API key.
+*Screenshots use invented stores from the built-in sample data.*
 
-![A competitor's timeline on sample data](docs/images/timeline.png)
+## Hosted version
 
-## How it works with Vexqo
+Want to use OpenEcom without running a server? The hosted version includes your account, storage, scheduled refreshes and managed data access. You do not need your own API key.
 
-All ad, product and search data comes from the [Vexqo](https://vexqo.dev) API. You get an API key there and enter it in the app's settings. The app stores the key encrypted in your own database.
+Each monthly plan includes a usage allowance. Need more? Buy a top-up from the billing page. Top-ups carry over between months; the monthly allowance resets each paid period. Refreshes pause when the balance runs out, and your saved history stays readable.
 
-The app is free. A self-hosted install costs you the Vexqo credits that your key spends, and nothing else.
+**[Check hosted availability and plans](https://openseo.vexqo.dev/#hosted)**. Paid signups are being prepared; the page shows plans when checkout is available.
 
-| What the app reads | Credits |
-|---|---|
-| A competitor's ads | 1 for every 10 ads, rounded up |
-| A product's price and availability | 2 for each product |
-| An ad that left the list, to confirm that it stopped | 2 for each ad |
-| A keyword search, for every 30 ads it lists | 3 at most |
-| The lookup before you add a competitor | 7 at most |
+## Why OpenEcom?
 
-What the Ad Library says about an ad and about the advertiser's page comes with the read of the ads and costs nothing more.
+- **Ads next to products.** Connect a competitor's Meta creatives to its Shopify products, prices and availability.
+- **A history you can revisit.** Follow new and stopped ads alongside product changes. Saved creatives remain viewable after they stop.
+- **Costs before you commit.** See estimates for the first import, a refresh and a month of tracking before adding a competitor.
+- **Useful between visits.** Receive a daily or weekly digest by email or Slack.
+- **Works with your AI agent.** Read the timeline through MCP, or install the included competitor-review skill.
+- **Yours to run and change.** MIT licensed. Self-host with your Vexqo API key, keep your database, and fork the code.
 
-A competitor with sixty live ads and fifteen products costs 36 credits a refresh. That is 6 credits for the ads and 30 for the products. At one refresh a day it comes to 1,080 credits in 30 days. Confirmed stops come on top of that. When you add a competitor, the app can also load its stopped ads, at 1 credit for every 10.
+## Main workflows
 
-These are the list prices of 2026-11-29. The app reads the price list of your own Vexqo account and works with that one.
+1. Add a competitor by its store URL, Facebook page, or both.
+2. Review the cost estimate and choose a refresh schedule.
+3. Browse running and stopped ads, grouped by creative, with their formats and variations.
+4. Open a product to see its linked ads, price history, variants and availability.
+5. Search for advertisers by keyword and add them to your watchlist.
+6. Read the timeline or digest to see what changed since your last visit.
 
-The app shows the estimate for a competitor before you add it: the first load, one refresh and a month of refreshes. The Usage page shows what your key has spent. When Vexqo refuses the key or the credits run out, the app stops refreshing, keeps all history and tells you what to do.
+![A competitor's timeline](docs/images/timeline.png)
 
-## Limits
+## Connect an AI agent
 
-- Meta ads only. The app reads no other ad platform.
-- Product data only for stores on Shopify. For any other store the app shows the ads without prices and says why.
-- The history of prices starts on the day you add a competitor. The app has no prices from before.
-- A self-hosted install has one account. There are no teams or seats.
+OpenEcom serves an MCP endpoint at `/mcp`. Create a token in Settings, then connect your agent. Tokens are read-only by default. You can explicitly allow paid actions with a daily credit limit.
 
-## Status
-
-No live Vexqo key was available while this was built. The tests run against a local stand-in for the Vexqo API that answers in its documented shapes. The first run with a real key is the real test.
-
-## Quick start
-
-You need Docker with the Compose plugin. Replace `<repository>` with the address of this repository.
+The included skill reviews stored competitor history without spending API credits:
 
 ```sh
-git clone <repository> tracker
-cd tracker
+npx skills add m3k3r1/openecom --skill competitor-review
+```
+
+[Agent setup and available tools →](docs/agent-access.md)
+
+## Self-hosting
+
+You need Docker with Compose. The app starts with sample data, so you can explore before connecting an API key.
+
+```sh
+git clone https://github.com/m3k3r1/openecom.git
+cd openecom
 echo "APP_SECRET=$(openssl rand -hex 32)" > .env
 docker compose up -d --build
 ```
 
-Open `http://localhost:3000`. The app opens on sample data.
+Open <http://localhost:3000>, create the first admin account, and add your [Vexqo API key](https://vexqo.dev) in Settings. Create the admin account before exposing the app publicly.
 
-1. Create the admin account. The first person to open a new install becomes its admin, so do this before anyone else can reach the port.
-2. Open Settings and enter your Vexqo API key.
-3. Add your first competitor from the watchlist. The app shows what it will cost before you confirm.
+[Installation, settings, backups and updates →](docs/self-hosting.md)
 
-[Self-hosting](docs/self-hosting.md) has the full steps, the install without Docker, every setting, and how to back up and update.
+## What does it cost?
 
-## Connect an AI agent
+The self-hosted software is free. You pay for your server and the Vexqo API credits you use. All ad, product and search data comes from Vexqo.
 
-The app serves an MCP endpoint at `/mcp`. An agent signs in with a token that you make in the app's settings. A token is read-only unless you allow it to spend, and a token that may spend has a daily credit limit. [Connect an AI agent](docs/agent-access.md) lists the tools and explains what costs credits.
+For example, a competitor with 60 live ads and 15 products uses 36 credits per refresh at the documented list prices: 6 for ads and 30 for products. Confirming stopped ads costs extra. The app reads your account's actual price list and shows an estimate before importing.
 
-The repository also ships a skill that writes a review of what your competitors changed since a date. It reads stored data and spends no credits. Install it with the skills CLI:
+The hosted version charges a subscription with included usage and optional top-ups. Reading stored history does not spend credits.
 
-```sh
-npx skills add <owner>/<repository> --skill competitor-review
-```
+[Credit costs and examples →](docs/data-costs.md) · [Run your own hosted service →](docs/hosted.md)
 
-`<owner>/<repository>` stands for the place of this repository once it is published.
+## Current scope
 
-## Self-hosting and hosted mode
-
-- [Self-hosting](docs/self-hosting.md) covers Docker Compose, the install without Docker, the settings, running behind a reverse proxy, backups, password reset and updates.
-- The code also has a hosted mode that an operator can run for many accounts, with sign-up and billing. [Run the hosted version](docs/hosted.md) describes it.
+- Meta ads and Shopify product data. Other stores can be tracked for ads without product prices.
+- Price history begins when you add a competitor.
+- A self-hosted install has one account; teams and seats are not included.
+- Ad longevity and public activity are research signals. OpenEcom does not have a competitor's private spend, sales or return on ad spend.
 
 ## Local development
 
-You need Node 24 and pnpm 10.
+Use Node 24 and pnpm 10.
 
 ```sh
 pnpm install
 cp .env.example .env
-```
-
-Set `APP_SECRET` in `.env` to a random string of at least 32 characters. Then start the server.
-
-```sh
+# Set APP_SECRET to a random string of at least 32 characters.
 pnpm dev
 ```
 
-It serves the API and the web app on port 3000 and reloads when a file changes.
+The app runs on port 3000. For a separate hosted preview with simulated payments and sample data, run `pnpm preview:hosted` and open <http://127.0.0.1:3001>.
 
-| Command | What it does |
+| Command | Purpose |
 |---|---|
-| `pnpm typecheck` | Checks the types of the server, the web app and the tests. |
-| `pnpm test` | Runs the unit and integration tests against a local stand-in for the Vexqo API. |
-| `pnpm test:e2e` | Runs the browser tests. They use the Chrome that is installed on your machine. |
-| `pnpm check:names` | Fails on a name in the code that an ad blocker would hide in the browser. |
-| `pnpm check:text` | Keeps the README, the docs and the web app to what the app shows and where its data comes from. |
-| `pnpm build` | Builds the web app and the server into `dist`. |
-| `pnpm db:generate` | Writes a migration after a change to the database schema. |
+| `pnpm typecheck` | Check server, UI and test types. |
+| `pnpm test` | Run unit and integration tests. |
+| `pnpm test:e2e` | Run browser tests with installed Chrome. |
+| `pnpm build` | Build the server and web app into `dist`. |
+| `pnpm check:names` | Check browser-facing names for blocker conflicts. |
+| `pnpm check:text` | Check public wording. |
+| `pnpm db:generate` | Generate a database migration. |
 
-## The look
+Tests use local stand-ins for Vexqo and Stripe. They do not prove live payment processing or email delivery. See the [hosted deployment checks](docs/hosted.md) before accepting payments on your own installation.
 
-The interface follows the look of [OpenSEO](https://github.com/every-app/open-seo). Its theme tokens and component styles are adapted from that project. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists what was taken and under which licence.
+## Contributing
 
-## Licence
+Bug reports and focused pull requests are welcome. Include reproduction steps for bugs, and run the relevant checks above for code changes. Never include API keys, account data or your local database in an issue or commit.
 
-[MIT](LICENSE)
+## License and credits
+
+[MIT](LICENSE). The interface adapts theme tokens and component styles from [OpenSEO](https://github.com/every-app/open-seo). See [third-party notices](THIRD_PARTY_NOTICES.md) for attribution and licenses.

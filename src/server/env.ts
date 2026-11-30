@@ -17,6 +17,7 @@ export interface MailSettings {
 export interface BillingSettings {
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET: string;
+  STRIPE_PORTAL_CONFIGURATION_ID?: string;
   /** The parsed JSON of the setting. Its shape is not checked here. */
   BILLING_TIERS: unknown;
   OPERATOR_EMAIL: string;
@@ -87,6 +88,7 @@ const schema = z.object({
 
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  STRIPE_PORTAL_CONFIGURATION_ID: z.string().startsWith('bpc_', { error: 'must start with bpc_' }).optional(),
   BILLING_TIERS: z.string().optional(),
   OPERATOR_EMAIL: z.email({ error: 'must be an email address' }).optional(),
 });
@@ -179,7 +181,11 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     MEDIA_MIN_FREE_BYTES: values.MEDIA_MIN_FREE_BYTES,
     USAGE_RATE_MICROS_PER_CREDIT: values.USAGE_RATE_MICROS_PER_CREDIT,
     mail,
-    billing: billingKeys && { ...billingKeys, BILLING_TIERS: tiers },
+    billing: billingKeys && {
+      ...billingKeys,
+      BILLING_TIERS: tiers,
+      ...(values.STRIPE_PORTAL_CONFIGURATION_ID && { STRIPE_PORTAL_CONFIGURATION_ID: values.STRIPE_PORTAL_CONFIGURATION_ID }),
+    },
   };
 }
 

@@ -17,7 +17,7 @@ interface SentRequest {
 type Answers = Record<string, unknown>;
 
 /** The adapter on an SDK client that sends nothing, with the requests it would have sent. */
-function adapterWith(answers: Answers) {
+function adapterWith(answers: Answers, options: { portalConfigurationId?: string } = {}) {
   const sent: SentRequest[] = [];
   const request: typeof fetch = async (input, init) => {
     const address = new URL(String(input));
@@ -39,7 +39,7 @@ function adapterWith(answers: Answers) {
     maxNetworkRetries: 0,
     telemetry: false,
   });
-  return { provider: createStripeProvider(client), sent };
+  return { provider: createStripeProvider(client, options), sent };
 }
 
 function list(data: unknown[]) {
@@ -77,6 +77,8 @@ describe('a subscription checkout', () => {
         path: '/v1/checkout/sessions',
         fields: {
           mode: 'subscription',
+          'branding_settings[display_name]': 'OpenEcom',
+          integration_identifier: 'openecom-hosted-qmrxvntp',
           customer: 'cus_new',
           client_reference_id: 'workspace-1',
           'line_items[0][price]': 'price_starter',
@@ -125,12 +127,14 @@ describe('a top-up checkout', () => {
     expect(sent[0]).toMatchObject({ method: 'POST', path: '/v1/checkout/sessions' });
     expect(sent[0]?.fields).toEqual({
       mode: 'payment',
+      'branding_settings[display_name]': 'OpenEcom',
+      integration_identifier: 'openecom-hosted-qmrxvntp',
       customer: 'cus_known',
       client_reference_id: 'workspace-1',
       'line_items[0][quantity]': '1',
       'line_items[0][price_data][currency]': 'usd',
       'line_items[0][price_data][unit_amount]': '2500',
-      'line_items[0][price_data][product_data][name]': 'Usage top-up',
+      'line_items[0][price_data][product_data][name]': 'OpenEcom usage top-up',
       // The amount is charged and read back in dollars, whatever the buyer's country.
       'adaptive_pricing[enabled]': 'false',
       // A payment with an invoice never counts as a top-up, so a top-up is given none.
@@ -146,6 +150,14 @@ describe('a top-up checkout', () => {
 });
 
 describe('the customer portal', () => {
+  it('uses the configured portal instead of the account default', async () => {
+    const { provider, sent } = adapterWith({
+      'POST /v1/billing_portal/sessions': { url: 'https://billing.stripe.test/p/session/bps_1' },
+    }, { portalConfigurationId: 'bpc_openecom' });
+    await provider.openPortal({ customerId: 'cus_known', returnUrl: 'https://app.example/billing' });
+    expect(sent[0]?.fields.configuration).toBe('bpc_openecom');
+  });
+
   it('opens a Billing Portal session for the customer and returns its address', async () => {
     const { provider, sent } = adapterWith({
       'POST /v1/billing_portal/sessions': {

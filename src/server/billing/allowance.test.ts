@@ -24,12 +24,12 @@ import type {
   CompetitorPreviewResponse,
   UsageResponse,
 } from '../../shared/types';
-import { balanceEntry, billingAccount } from '../db/schema';
+import { balanceEntry, balanceHold, billingAccount } from '../db/schema';
 import { accountCheckTask, createScheduler, refreshTask, type Scheduler } from '../scheduler/scheduler';
 import { addCompetitor } from '../tracker/competitors';
 import { KeyRefusedError, OutOfCreditsError, SourceFailureError } from '../vexqo/errors';
 import type { Actor } from '../vexqo/types';
-import { BalanceUsedUpError } from './allowance';
+import { BalanceUsedUpError, recoverBalanceHolds } from './allowance';
 
 const MINUTE_MS = 60 * 1000;
 const STARTER = 10_000_000;
@@ -151,6 +151,28 @@ describe('a hosted account that has not subscribed', () => {
 });
 
 describe('a request of a subscribed workspace', () => {
+  it('recovers an interrupted reservation once and ignores a later settlement', async () => {
+    hosted.cleanup();
+    let recover = false;
+    hosted = await startHosted(TEST_PLAN, (fake) => async (input, init) => {
+      if (recover) {
+        recover = false;
+        expect(hosted.deps.db.select().from(balanceHold).all()).toHaveLength(1);
+        expect(recoverBalanceHolds(hosted.deps.db, hosted.clock.now())).toBe(1);
+        expect(recoverBalanceHolds(hosted.deps.db, hosted.clock.now())).toBe(0);
+      }
+      return fake.fetch(input, init);
+    });
+    await hosted.subscribe();
+    await letQueueStart(1);
+    recover = true;
+    await readProduct();
+    expect(hosted.balance()).toBe(STARTER);
+    expect(hosted.deps.db.select().from(balanceHold).all()).toHaveLength(0);
+    expect(hosted.ledger().filter((row) => row.kind === 'release')).toHaveLength(1);
+    expect(hosted.ledger().reduce((sum, row) => sum + row.amountMicros, 0)).toBe(STARTER);
+  });
+
   it('takes 6,272 millionths for 2 credits at 3,136 a credit, and 313,600 for fifty such requests', async () => {
     await hosted.subscribe();
 

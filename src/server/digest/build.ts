@@ -11,7 +11,7 @@
 import { and, asc, eq, gt, lte } from 'drizzle-orm';
 import { DAY_MS } from '../../shared/time';
 import type { Database } from '../db/client';
-import { competitor, creative, product, timelineEvent } from '../db/schema';
+import { competitor, creative, product, refreshRun, timelineEvent } from '../db/schema';
 import { listStaleCompetitors } from '../tracker/competitors';
 
 /** The most event lines a competitor gets. The rest are counted. */
@@ -182,6 +182,14 @@ export function lineParts(line: DigestLine, timeZone: string): LinePart[] {
  */
 export function buildDigest(db: Database, input: DigestInput): Digest | null {
   const { workspaceId, after, until } = input;
+
+  // Refresh events use the run's start time. Wait for a run that overlaps
+  // this window so later events cannot land behind a sent watermark.
+  const pending = db.select({ id: refreshRun.id }).from(refreshRun)
+    .innerJoin(competitor, eq(competitor.id, refreshRun.competitorId))
+    .where(and(eq(competitor.workspaceId, workspaceId), eq(refreshRun.state, 'running'), lte(refreshRun.startedAt, until)))
+    .limit(1).get();
+  if (pending) return null;
 
   const rows = db
     .select({

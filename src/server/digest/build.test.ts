@@ -8,7 +8,7 @@ import { FAKE_API_KEY } from '../../../test/fake-vexqo';
 import { seedCreativeEvent, seedProductEvent } from '../../../test/digest';
 import { signUp } from '../../../test/helpers';
 import { DAY_MS, HOUR_MS, startTracker, type TrackerTest } from '../../../test/tracker';
-import { competitor } from '../db/schema';
+import { competitor, refreshRun } from '../db/schema';
 import { type Digest, MAX_LINES_PER_COMPETITOR, buildDigest } from './build';
 import { renderEmail } from './email';
 import { renderSlack } from './slack';
@@ -57,6 +57,15 @@ function makeStale(id = competitorId, values: Partial<typeof competitor.$inferIn
 }
 
 describe('the events of a digest', () => {
+  it('waits for a refresh so events arriving later cannot fall behind the watermark', () => {
+    const { db } = tracker.deps;
+    const run = db.insert(refreshRun).values({ competitorId, kind: 'refresh', state: 'running', startedAt: until - HOUR_MS, actorKind: 'schedule' }).returning().get();
+    seedCreativeEvent(db, { workspaceId, competitorId, type: 'creative_started', observedAt: until - HOUR_MS });
+    expect(build()).toBeNull();
+    seedCreativeEvent(db, { workspaceId, competitorId, type: 'creative_stopped', observedAt: until - HOUR_MS });
+    db.update(refreshRun).set({ state: 'complete', finishedAt: until + HOUR_MS }).where(eq(refreshRun.id, run.id)).run();
+    expect(build()?.eventCount).toBe(2);
+  });
   it('list a price change since the last digest under its competitor, with the price before and after', () => {
     seedProductEvent(tracker.deps.db, {
       workspaceId,
