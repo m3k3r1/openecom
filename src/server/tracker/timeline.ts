@@ -14,7 +14,7 @@ import type {
 import type { Database } from '../db/client';
 import { creative, creativeLink, product, timelineEvent } from '../db/schema';
 import { creativeSummaries } from './creatives';
-import { productSummary } from './products';
+import { productSummary, productSummaryColumns } from './products';
 import { ownsCompetitor } from './queries';
 
 export const TIMELINE_PAGE_SIZE = 50;
@@ -94,7 +94,7 @@ export function listTimeline(
     productIds.length === 0
       ? []
       : db
-          .select()
+          .select(productSummaryColumns)
           .from(product)
           .where(inArray(product.id, productIds))
           .all()

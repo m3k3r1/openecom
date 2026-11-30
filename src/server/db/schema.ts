@@ -16,8 +16,8 @@
 // The sign-in tables are not here. A user is a plain `user_id` with no foreign key.
 
 import { sql } from 'drizzle-orm';
-import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import type { PageDetails } from '../../shared/types';
+import { index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { PageDetails, ProductOption, ProductVariantDetail } from '../../shared/types';
 
 const id = () =>
   text('id')
@@ -175,6 +175,14 @@ export const creative = sqliteTable(
     platforms: text('platforms', { mode: 'json' }).$type<string[]>().notNull().default([]),
     /** How many creatives the library groups with this one, itself included. Null when it did not say. */
     versionCount: integer('version_count'),
+    /**
+     * The id of the group the library puts the creative in with its versions.
+     * The creatives of one group show the same thing, each with a library id
+     * of its own. Null when the library gave none, and until a read of the
+     * running creatives has stored it. A creative with none is a group of its
+     * own.
+     */
+    versionGroupId: text('version_group_id'),
     /** The library's name for the format, such as `IMAGE`, `VIDEO` or `DCO`. Null when it gave none. */
     format: text('format'),
     /** The two-letter codes of the countries the library says the creative reached. */
@@ -210,6 +218,25 @@ export const product = sqliteTable(
     lastCheckedAt: integer('last_checked_at'),
     /** The last check that read the product, as opposed to one that failed. */
     lastObservedAt: integer('last_observed_at'),
+    // What the store's Shopify data said about the product at the last check
+    // that read it. Every read replaces all of it, and all of it is null until
+    // a read has stored it. Each list is cut at a number and each text at a
+    // length, in ../tracker/products.ts.
+    brand: text('brand'),
+    /** What the store files the product under, such as "Backpacks". */
+    productType: text('product_type'),
+    /** The store's description as plain text. */
+    description: text('description'),
+    tags: text('tags', { mode: 'json' }).$type<string[]>(),
+    options: text('options', { mode: 'json' }).$type<ProductOption[]>(),
+    variants: text('variants', { mode: 'json' }).$type<ProductVariantDetail[]>(),
+    /** How many variants the store listed, which is more than `variants` holds when that list was cut. */
+    variantCount: integer('variant_count'),
+    /** The addresses of the product's first images. */
+    imageUrls: text('image_urls', { mode: 'json' }).$type<string[]>(),
+    /** The rating the store shows, on its own scale. Null when it publishes none. */
+    rating: real('rating'),
+    reviewCount: integer('review_count'),
   },
   (table) => [
     uniqueIndex('product_competitor_url_unique').on(table.competitorId, table.url),

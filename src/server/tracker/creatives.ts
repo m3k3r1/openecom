@@ -6,16 +6,30 @@
 // of that list, and waits for the look at the creative itself that decides.
 // `stopped` is confirmed, by that look or by the library's own list of
 // stopped creatives.
+//
+// The library counts some creatives as versions of one creative, and gives
+// them the same group id. Each of them is stored as a creative of its own.
+// The readers at the end of this file put them together again: a list with
+// one entry for each group, and the members of one group. A creative with no
+// group id is a group of its own.
 
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import type { CreativeLink, CreativeMediaItem, CreativeSummary } from '../../shared/types';
+import type {
+  CreativeGroup,
+  CreativeGroupListResponse,
+  CreativeLink,
+  CreativeMediaItem,
+  CreativeSummary,
+  CreativeVersionsResponse,
+} from '../../shared/types';
+import { byStart, startedBefore, versionCountOf } from '../../shared/versions';
 import type { Database } from '../db/client';
 import { competitor, creative, creativeLink, creativeMedia, mediaFile, product } from '../db/schema';
 import type { Creative, CreativeList, CreativeState } from '../vexqo/types';
 import { recordCreativeEvent } from './events';
 import { classifyDestination, classifyLinks, normaliseDestination } from './links';
 import { mediaSourcesOf, renewMediaSources } from './media';
-import { productSummary } from './products';
+import { productSummary, productSummaryColumns } from './products';
 import { ownsCompetitor, stillRunning } from './queries';
 
 type CompetitorRow = typeof competitor.$inferSelect;
@@ -27,7 +41,12 @@ type CreativeRow = typeof creative.$inferSelect;
  * takes it over as that read gave it.
  */
 function libraryFactsOf(seen: Creative) {
-  return { versionCount: seen.versionCount, format: seen.format, reachedCountries: seen.reachedCountries };
+  return {
+    versionCount: seen.versionCount,
+    versionGroupId: seen.versionGroupId,
+    format: seen.format,
+    reachedCountries: seen.reachedCountries,
+  };
 }
 
 /** When a list was read, and whether its run is the first load of the competitor. */
@@ -331,7 +350,7 @@ export function creativeSummaries(db: Database, rows: CreativeRow[]): CreativeSu
         creativeId: creativeLink.creativeId,
         url: creativeLink.destinationUrl,
         kind: creativeLink.kind,
-        product,
+        product: productSummaryColumns,
       })
       .from(creativeLink)
       .leftJoin(product, eq(product.id, creativeLink.productId))
@@ -361,12 +380,18 @@ export function creativeSummaries(db: Database, rows: CreativeRow[]): CreativeSu
     callToAction: row.callToAction,
     platforms: row.platforms,
     versionCount: row.versionCount,
+    versionGroupId: row.versionGroupId,
     format: row.format,
     reachedCountries: row.reachedCountries,
     isBaseline: row.isBaseline,
     media: media.get(row.id) ?? [],
     links: links.get(row.id) ?? [],
   }));
+}
+
+/** The condition that picks the creatives of one state, or nothing for every state. */
+function inState(state: CreativeSummary['state'] | undefined) {
+  return state === undefined ? undefined : state === 'stopped' ? eq(creative.state, 'stopped') : stillRunning;
 }
 
 /**
@@ -382,12 +407,168 @@ export function listCreatives(
 ): CreativeSummary[] | null {
   if (!ownsCompetitor(db, workspaceId, competitorId)) return null;
 
-  const inState = state === undefined ? undefined : state === 'stopped' ? eq(creative.state, 'stopped') : stillRunning;
   const rows = db
     .select()
     .from(creative)
-    .where(and(eq(creative.workspaceId, workspaceId), eq(creative.competitorId, competitorId), inState))
+    .where(and(eq(creative.workspaceId, workspaceId), eq(creative.competitorId, competitorId), inState(state)))
     .orderBy(sql`${creative.startedAt} DESC NULLS LAST`, asc(creative.libraryId))
     .all();
   return creativeSummaries(db, rows);
+}
+
+/** The most members one read of a group returns. */
+export const VERSION_MEMBERS_CAP = 100;
+
+/** What putting creatives into their groups needs of a creative. */
+export interface VersionMember {
+  id: string;
+  libraryId: string;
+  /** A creative that waits for its lookup counts as running, as everywhere. */
+  state: 'live' | 'missing' | 'stopped';
+  startedAt: number | null;
+  versionGroupId: string | null;
+  versionCount: number | null;
+}
+
+/**
+ * Puts the creatives of one competitor into their groups. There is one entry
+ * for each group that has a member in the state asked for, led by the member
+ * in that state that started first, with every member of the group beside
+ * it, whatever its state. The groups whose lead started last come first.
+ * `creativesTotal` is how many creatives are in the state asked for.
+ *
+ * The sample set is grouped by this too, so both answer by one rule.
+ */
+export function groupByVersion<Member extends VersionMember>(
+  all: Member[],
+  state?: CreativeSummary['state'],
+): { groups: { lead: Member; members: Member[] }[]; creativesTotal: number } {
+  // A creative with no group is a group of its own, under a key no group id can be.
+  const byKey = new Map<string, Member[]>();
+  for (const member of all) {
+    const key = member.versionGroupId === null ? `creative ${member.id}` : `group ${member.versionGroupId}`;
+    const members = byKey.get(key);
+    if (members) members.push(member);
+    else byKey.set(key, [member]);
+  }
+
+  const listed = (member: Member) => state === undefined || (member.state === 'stopped') === (state === 'stopped');
+  const groups: { lead: Member; members: Member[] }[] = [];
+  let creativesTotal = 0;
+  for (const members of byKey.values()) {
+    const inList = members.filter(listed);
+    creativesTotal += inList.length;
+    const lead = inList.reduce<Member | null>(
+      (first, member) => (first === null || startedBefore(member, first) ? member : first),
+      null,
+    );
+    if (lead) groups.push({ lead, members });
+  }
+  // The group whose lead started last is on top, and one whose lead has no start date is at the end.
+  groups.sort(({ lead: a }, { lead: b }) => {
+    if (a.startedAt === b.startedAt) return byStart(a, b);
+    if (a.startedAt === null) return 1;
+    if (b.startedAt === null) return -1;
+    return b.startedAt - a.startedAt;
+  });
+  return { groups, creativesTotal };
+}
+
+/**
+ * The members of the group of one creative, in the order they started, with
+ * the creative itself among them. A creative with no group is alone in it.
+ * Null when `all` holds no creative with this id.
+ */
+export function versionGroupOf<Member extends VersionMember>(all: Member[], creativeId: string): Member[] | null {
+  const asked = all.find((member) => member.id === creativeId);
+  if (!asked) return null;
+  if (asked.versionGroupId === null) return [asked];
+  return all.filter((member) => member.versionGroupId === asked.versionGroupId).sort(byStart);
+}
+
+/** Every creative of a competitor, as grouping needs it. It is read for all of them, so it is little. */
+function versionMembers(db: Database, workspaceId: string, competitorId: string): VersionMember[] {
+  return db
+    .select({
+      id: creative.id,
+      libraryId: creative.libraryId,
+      state: creative.state,
+      startedAt: creative.startedAt,
+      versionGroupId: creative.versionGroupId,
+      versionCount: creative.versionCount,
+    })
+    .from(creative)
+    .where(and(eq(creative.workspaceId, workspaceId), eq(creative.competitorId, competitorId)))
+    .all();
+}
+
+/** The full rows of some creatives, as summaries in the order of `ids`. */
+function summariesOf(db: Database, ids: string[]): CreativeSummary[] {
+  const rows = new Map<string, CreativeRow>();
+  for (let start = 0; start < ids.length; start += IDS_PER_STATEMENT) {
+    const found = db
+      .select()
+      .from(creative)
+      .where(inArray(creative.id, ids.slice(start, start + IDS_PER_STATEMENT)))
+      .all();
+    for (const row of found) rows.set(row.id, row);
+  }
+  return creativeSummaries(
+    db,
+    ids.flatMap((id) => rows.get(id) ?? []),
+  );
+}
+
+/**
+ * The creatives of one competitor of a workspace with the versions of a
+ * creative put together, as `groupByVersion` does it. Null when the workspace
+ * has no competitor with this id.
+ *
+ * Only the leads are read in full, so a competitor with hundreds of versions
+ * answers with as many creatives as it has groups.
+ */
+export function listCreativeGroups(
+  db: Database,
+  workspaceId: string,
+  competitorId: string,
+  state?: CreativeSummary['state'],
+): CreativeGroupListResponse | null {
+  if (!ownsCompetitor(db, workspaceId, competitorId)) return null;
+
+  const { groups, creativesTotal } = groupByVersion(versionMembers(db, workspaceId, competitorId), state);
+  const leads = summariesOf(
+    db,
+    groups.map((group) => group.lead.id),
+  );
+  return {
+    groups: groups.flatMap(({ members }, index): CreativeGroup | never[] => {
+      const lead = leads[index];
+      return lead ? { lead, storedMembers: members.length, versionCount: versionCountOf(members) } : [];
+    }),
+    creativesTotal,
+  };
+}
+
+/**
+ * The group of one creative of one competitor of a workspace: its stored
+ * members in the order they started, running and stopped, with the creative
+ * itself among them. Null when the workspace has no such competitor, and when
+ * the creative is none of that competitor.
+ */
+export function creativeVersions(
+  db: Database,
+  workspaceId: string,
+  competitorId: string,
+  creativeId: string,
+): CreativeVersionsResponse | null {
+  const members = versionGroupOf(versionMembers(db, workspaceId, competitorId), creativeId);
+  if (!members) return null;
+  return {
+    members: summariesOf(
+      db,
+      members.slice(0, VERSION_MEMBERS_CAP).map((member) => member.id),
+    ),
+    storedMembers: members.length,
+    versionCount: versionCountOf(members),
+  };
 }

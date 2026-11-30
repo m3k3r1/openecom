@@ -27,7 +27,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AppDeps } from '../src/server/app';
 import { mediaFolder } from '../src/server/db/client';
-import { agentToken, competitor, creative, creativeMedia, mediaFile } from '../src/server/db/schema';
+import { agentToken, competitor, creative, creativeMedia, mediaFile, product } from '../src/server/db/schema';
 import { jpegBytes } from './fake-media';
 import type { SignedInUser } from './helpers';
 
@@ -92,6 +92,44 @@ function theirStoredFile(context: SweepContext): string {
   return `http://localhost/api/media/${hash}`;
 }
 
+/** The address of a product of a competitor that belongs to the second workspace. */
+function theirProduct(context: SweepContext): string {
+  const { deps, second } = context;
+  const competitorId = theirCompetitorId(context);
+  const id = deps.db
+    .insert(product)
+    .values({
+      competitorId,
+      workspaceId: second.workspaceId,
+      url: 'https://theirs.example/products/kettle',
+      storeDomain: 'theirs.example',
+      handle: 'kettle',
+    })
+    .returning()
+    .get().id;
+  return `http://localhost/api/competitors/${competitorId}/products/${id}`;
+}
+
+/** The address of a creative of a competitor that belongs to the second workspace. */
+function theirCreative(context: SweepContext): string {
+  const { deps, second } = context;
+  const competitorId = theirCompetitorId(context);
+  const id = deps.db
+    .insert(creative)
+    .values({
+      competitorId,
+      workspaceId: second.workspaceId,
+      libraryId: '880000000002',
+      state: 'live',
+      firstSeenAt: Date.now(),
+      lastSeenAt: Date.now(),
+      versionGroupId: '1012000000001',
+    })
+    .returning()
+    .get().id;
+  return `http://localhost/api/competitors/${competitorId}/creatives/${id}`;
+}
+
 /** The address of an agent token that belongs to the second workspace. */
 function theirToken({ deps, second }: SweepContext): string {
   const id = deps.db
@@ -119,6 +157,10 @@ export const sweepCases: Record<string, SweepCase> = {
   'DELETE /api/competitors/:id': (context) => new Request(theirCompetitor(context), { method: 'DELETE' }),
   'GET /api/competitors/:id/timeline': (context) => new Request(`${theirCompetitor(context)}/timeline`),
   'GET /api/competitors/:id/creatives': (context) => new Request(`${theirCompetitor(context)}/creatives`),
+  'GET /api/competitors/:id/creatives/groups': (context) => new Request(`${theirCompetitor(context)}/creatives/groups`),
+  'GET /api/competitors/:id/creatives/:creativeId/versions': (context) =>
+    new Request(`${theirCreative(context)}/versions`),
   'GET /api/competitors/:id/products': (context) => new Request(`${theirCompetitor(context)}/products`),
+  'GET /api/competitors/:id/products/:productId': (context) => new Request(theirProduct(context)),
   'GET /api/media/:hash': (context) => new Request(theirStoredFile(context)),
 };

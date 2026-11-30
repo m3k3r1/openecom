@@ -69,6 +69,16 @@ function versionCountOf(value: unknown): number | null {
   return counted !== null && counted >= 1 ? counted : null;
 }
 
+// Creatives are put together by the id of their group, and the id is handed
+// to an agent as a fact of the app's own. So a value that has not the form of
+// an id is not kept.
+const GROUP_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+function versionGroupIdOf(value: unknown): string | null {
+  const id = idText(value);
+  return id !== null && GROUP_ID.test(id) ? id : null;
+}
+
 function formatOf(value: unknown): string | null {
   return typeof value === 'string' && FORMAT_NAME.test(value) ? value : null;
 }
@@ -120,6 +130,7 @@ export function mapCreative(raw: unknown): Creative {
     endedAt: milliseconds(record.end_date),
     platforms: listOfText(record.publisher_platform),
     versionCount: versionCountOf(record.collation_count),
+    versionGroupId: versionGroupIdOf(record.collation_id),
     format: formatOf(snapshot.display_format),
     reachedCountries: countryCodes(record.targeted_or_reached_countries),
     text: firstUsable(textHolders, (holder) => bodyText(holder.body)),

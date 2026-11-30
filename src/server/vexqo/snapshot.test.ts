@@ -262,6 +262,22 @@ describe('mapCreative', () => {
     expect(mapCreative(record({}, { collation_count: '3' })).versionCount).toBeNull();
   });
 
+  it('reads the id of the group of versions the library puts the creative in, and none when the library gives none', () => {
+    expect(mapCreative(record({}, { collation_id: '1011800700603' })).versionGroupId).toBe('1011800700603');
+    // The library writes some ids as numbers.
+    expect(mapCreative(record({}, { collation_id: 1011800700603 })).versionGroupId).toBe('1011800700603');
+    expect(mapCreative(record({})).versionGroupId).toBeNull();
+    expect(mapCreative(record({}, { collation_id: null })).versionGroupId).toBeNull();
+    expect(mapCreative(record({}, { collation_id: '' })).versionGroupId).toBeNull();
+  });
+
+  it('keeps the id of a group only when it has the form of an id, since creatives are grouped by it', () => {
+    for (const written of ['two words', 'a/b', '<b>1</b>', 'x'.repeat(65), { id: '1' }, ['1']]) {
+      expect(mapCreative(record({}, { collation_id: written })).versionGroupId, String(written)).toBeNull();
+    }
+    expect(mapCreative(record({}, { collation_id: 'grp_10-A' })).versionGroupId).toBe('grp_10-A');
+  });
+
   it('keeps a format only when it has the form of a name of the library, and a country only when it is a code', () => {
     const creative = mapCreative(
       record(

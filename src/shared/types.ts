@@ -264,14 +264,125 @@ export interface ProductSummary {
   lastObservedAt: number | null;
 }
 
-/** A product with the number of running creatives that lead to it. */
+/**
+ * A product with the number of running creatives that lead to it, and three
+ * things the store's Shopify data said about it at the last check that read
+ * it. Each of the three is null until a check has read the product and stored
+ * it.
+ */
 export interface TrackedProduct extends ProductSummary {
   liveCreatives: number;
+  /** The brand the store names for the product. The store wrote it, so show it as plain text. */
+  brand: string | null;
+  /** What the store files the product under, such as "Backpacks". The store wrote it, so show it as plain text. */
+  productType: string | null;
+  /** How many variants the store lists for the product. */
+  variantCount: number | null;
 }
 
 /** The answer of `GET /api/competitors/:id/products`: the products most running creatives lead to first. */
 export interface ProductListResponse {
   products: TrackedProduct[];
+}
+
+/** One option a product comes in, such as "Size", with the values it can take. The store wrote both. */
+export interface ProductOption {
+  name: string;
+  values: string[];
+}
+
+/** One variant of a product, as the store's Shopify data lists it. */
+export interface ProductVariantDetail {
+  id: string;
+  /** The store's name for the variant, or the values of its options. The store wrote it. */
+  title: string | null;
+  /** The store's own code for the variant. The store wrote it. */
+  sku: string | null;
+  /** A decimal number in text, in the currency of the product. */
+  price: string | null;
+  compareAtPrice: string | null;
+  /** Whether the store says the variant can be bought. Null when it did not say. */
+  available: boolean | null;
+  /**
+   * How many the store says it has left. Null when the store publishes no
+   * number, which most stores do not. It is never zero for that reason.
+   */
+  inventoryQuantity: number | null;
+}
+
+/**
+ * What the store's Shopify data said about a product, beyond its name and
+ * its prices, at the last check that read the product.
+ *
+ * All of it was written by the competitor's store: the description, the
+ * tags, the names and values of the options, the titles and codes of the
+ * variants and the addresses of the images. Show every text as plain text,
+ * and build no link from any of it. An image is an address the store gave,
+ * so load one only when it is an `https` address.
+ *
+ * Each list is cut at a number the server keeps, and the description at a
+ * length, so one product stays small. A description that was cut ends in "…".
+ */
+export interface ProductDetails {
+  /** The store's description of the product as plain text, with no markup. */
+  description: string | null;
+  tags: string[];
+  options: ProductOption[];
+  /** The variants that are kept. `variantCount` of the product is how many the store lists. */
+  variants: ProductVariantDetail[];
+  /** The addresses of the product's first images. Each is an http or https address. */
+  images: string[];
+  /** The rating the store shows for the product, on the store's own scale. Null when it publishes none. */
+  rating: number | null;
+  /** How many reviews the rating is from. */
+  reviewCount: number | null;
+}
+
+/** What one check that read a product found, or the one check that found it removed. */
+export interface PriceObservation {
+  /** When the check ran, in milliseconds since 1970. */
+  observedAt: number;
+  currency: string | null;
+  /** The lowest price among the variants, as a decimal number in text. Null for a check that found no price. */
+  lowestPrice: string | null;
+  highestPrice: string | null;
+  compareAtPrice: string | null;
+  available: boolean | null;
+  /** `available` or `out_of_stock` for a check that read the product, and `removed` for one that found no page. */
+  state: ProductState;
+}
+
+/** One product with everything the app holds about it. */
+export interface ProductDetail extends TrackedProduct {
+  /**
+   * When a check last asked for the product, whether or not it could read
+   * it, in milliseconds since 1970. Null when none has. `lastObservedAt` is
+   * the last check that read it.
+   */
+  lastCheckedAt: number | null;
+  /** Null until a check has read the product and stored what the store says about it. */
+  details: ProductDetails | null;
+  /** What the checks found, the newest first. It holds the newest ones when there are more than it keeps. */
+  priceHistory: PriceObservation[];
+  /** How many checks left an observation. More than `priceHistory` holds when the list was cut. */
+  priceHistoryTotal: number;
+  /**
+   * The creatives whose links lead to the product: the ones that run, then
+   * the ones that stopped, each list with the ones that started last first.
+   * A list holds the first ones when there are more than it keeps, and its
+   * total says how many there are.
+   */
+  linkedCreatives: {
+    live: CreativeSummary[];
+    liveTotal: number;
+    stopped: CreativeSummary[];
+    stoppedTotal: number;
+  };
+}
+
+/** The answer of `GET /api/competitors/:id/products/:productId`. */
+export interface ProductDetailResponse {
+  product: ProductDetail;
 }
 
 /** One destination of a creative. Only http and https addresses are kept, so it is safe to show as a link. */
@@ -340,6 +451,14 @@ export interface CreativeSummary {
    * because they show the same thing. Null when the library did not say.
    */
   versionCount: number | null;
+  /**
+   * The id of the group Meta's library puts the creative in with its
+   * versions. The versions of a creative are creatives of their own, each
+   * with its own library id, dates and files, and they share this id. Null
+   * for a creative the library gave no group, and for one whose group no
+   * refresh has stored yet. A creative with none is a group of its own.
+   */
+  versionGroupId: string | null;
   /**
    * The format, in the library's own name for it: `IMAGE`, `VIDEO`,
    * `CAROUSEL`, `DCO` for one the library puts together from several texts
@@ -415,9 +534,59 @@ export interface TimelineResponse {
   nextCursor: string | null;
 }
 
-/** The answer of `GET /api/competitors/:id/creatives`. */
+/** The answer of `GET /api/competitors/:id/creatives`: every creative, the ones that started last first. */
 export interface CreativeListResponse {
   creatives: CreativeSummary[];
+}
+
+/**
+ * The creatives that Meta's library counts as versions of one creative, as
+ * one entry of a list. A creative with no group is an entry of its own.
+ */
+export interface CreativeGroup {
+  /**
+   * The member that stands for the group: the one that started first among
+   * the members in the state the list is of. Of two that started together it
+   * is the one with the lower library id.
+   */
+  lead: CreativeSummary;
+  /** How many creatives of the group the app holds, the stopped ones included. */
+  storedMembers: number;
+  /**
+   * How many versions the group has: `storedMembers`, or the highest count
+   * the library reports for a member when that is more. The library can
+   * report more versions than a refresh has read.
+   */
+  versionCount: number;
+}
+
+/**
+ * The answer of `GET /api/competitors/:id/creatives/groups`, which takes the
+ * same `state` as the list of every creative. The groups whose lead started
+ * last come first.
+ */
+export interface CreativeGroupListResponse {
+  groups: CreativeGroup[];
+  /** How many creatives of the competitor are in the state asked for. The groups stand for all of them. */
+  creativesTotal: number;
+}
+
+/**
+ * The answer of `GET /api/competitors/:id/creatives/:creativeId/versions`:
+ * the group of one creative.
+ */
+export interface CreativeVersionsResponse {
+  /**
+   * The stored creatives of the group, the running and the stopped ones, in
+   * the order they started. The creative that was asked for is one of them,
+   * and the only one when it has no group. It holds the first ones when the
+   * group has more than it keeps.
+   */
+  members: CreativeSummary[];
+  /** How many creatives of the group the app holds. More than `members` holds when that list was cut. */
+  storedMembers: number;
+  /** As in `CreativeGroup`. */
+  versionCount: number;
 }
 
 /**

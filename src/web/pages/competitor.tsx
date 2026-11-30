@@ -1,20 +1,23 @@
 // The page of one competitor, at /competitors/<id>: its name and state on
 // top, what the Ad Library says about its page, then its timeline, its live
 // ads, its products and its settings as views of one page. The view is in the
-// address, so a link can open one.
+// address, so a link can open one. A product that is opened over the list of
+// products is in the address too, so a link or a reload opens it again and
+// the browser's back button closes it.
 
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { getRouteApi, Link } from '@tanstack/react-router';
-import { CirclePause, ExternalLink, Info, TriangleAlert } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { getRouteApi, Link, useRouter } from '@tanstack/react-router';
+import { ChevronRight, CirclePause, ExternalLink, Info, TriangleAlert } from 'lucide-react';
+import { type KeyboardEvent, type MouseEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { CompetitorSettings } from '../components/competitor-settings';
 import { CompetitorBadges, isOnFirstLoad, staleSentence } from '../components/competitor-state';
-import { AvailabilityBadge, CreativeCard, Price } from '../components/creative-card';
+import { CreativeCard, Price, ProductStateBadge } from '../components/creative-card';
 import { CreativeDetailDialog } from '../components/creative-detail';
 import { EmptyState, QueryErrorState } from '../components/empty-state';
 import { PageDetailsBlock } from '../components/page-details';
 import { BackLink, PageFrame, PageHeader } from '../components/page-header';
 import { PageRequest } from '../components/page-request';
+import { ProductDetailDialog } from '../components/product-detail';
 import { useAppNotice } from '../components/state-notice';
 import { type KindFilter, Timeline } from '../components/timeline';
 import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert';
@@ -24,6 +27,7 @@ import { Spinner } from '../components/ui/spinner';
 import { Table, TableBody, TableCard, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { hasCode } from '../lib/api';
+import { cn } from '../lib/cn';
 import { countryName } from '../lib/countries';
 import {
   countOf,
@@ -36,7 +40,7 @@ import {
   productLabel,
   safeHref,
 } from '../lib/format';
-import { competitorQuery, creativesQuery, productsQuery, timelineQuery } from '../lib/queries';
+import { competitorQuery, creativeGroupsQuery, productsQuery, timelineQuery } from '../lib/queries';
 import type { CompetitorDetail, CreativeSummary, TrackedProduct } from '../../shared/types';
 
 /** The views of the page. The name is the `view` of the address. */
@@ -149,7 +153,7 @@ function TimelineView({ competitor, now }: { competitor: CompetitorDetail; now: 
   });
   // What the first load has stored so far is the only sign of its progress.
   const loading = useQuery({
-    ...creativesQuery(competitor.id),
+    ...creativeGroupsQuery(competitor.id),
     enabled: firstLoad,
     refetchInterval: firstLoad ? FIRST_LOAD_POLL_MS : false,
   });
@@ -157,7 +161,7 @@ function TimelineView({ competitor, now }: { competitor: CompetitorDetail; now: 
   const entries = useMemo(() => timeline.data?.pages.flatMap((page) => page.events) ?? [], [timeline.data]);
 
   if (competitor.state === 'needs_page') return <PageRequest competitor={competitor} />;
-  if (firstLoad) return <FirstLoadProgress competitor={competitor} loaded={loading.data?.creatives.length ?? null} />;
+  if (firstLoad) return <FirstLoadProgress competitor={competitor} loaded={loading.data?.creativesTotal ?? null} />;
 
   if (timeline.isPending) return <Skeleton className="h-96 rounded-xl" />;
   if (timeline.isError && !timeline.data) {
@@ -166,6 +170,7 @@ function TimelineView({ competitor, now }: { competitor: CompetitorDetail; now: 
 
   return (
     <Timeline
+      competitorId={competitor.id}
       entries={entries}
       now={now}
       kind={kind}
@@ -179,8 +184,9 @@ function TimelineView({ competitor, now }: { competitor: CompetitorDetail; now: 
 }
 
 function CreativesView({ competitor, now }: { competitor: CompetitorDetail; now: number }) {
+  // The versions of one ad come as one group, so the page holds one card for each group.
   const live = useQuery({
-    ...creativesQuery(competitor.id, 'live'),
+    ...creativeGroupsQuery(competitor.id, 'live'),
     refetchInterval: isOnFirstLoad(competitor) ? FIRST_LOAD_POLL_MS : false,
   });
   const [opened, setOpened] = useState<CreativeSummary | null>(null);
@@ -195,7 +201,7 @@ function CreativesView({ competitor, now }: { competitor: CompetitorDetail; now:
     );
   }
   if (live.isError) return <QueryErrorState title="The ads could not be loaded" query={live} />;
-  if (live.data.creatives.length === 0) {
+  if (live.data.groups.length === 0) {
     return (
       <EmptyState
         variant="card"
@@ -208,15 +214,35 @@ function CreativesView({ competitor, now }: { competitor: CompetitorDetail; now:
       />
     );
   }
+  const { groups, creativesTotal } = live.data;
   return (
-    <>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p data-slot="creative-count" className="text-sm text-muted-foreground">
+          {countOf(creativesTotal, 'ad')} in {countOf(groups.length, 'group')}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          The ads that the Ad Library counts as versions of one ad share a card.
+        </p>
+      </div>
       <div data-slot="creative-grid" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {live.data.creatives.map((creative) => (
-          <CreativeCard key={creative.id} creative={creative} now={now} onOpen={setOpened} />
+        {groups.map((group) => (
+          <CreativeCard
+            key={group.lead.id}
+            creative={group.lead}
+            versions={group.versionCount}
+            now={now}
+            onOpen={setOpened}
+          />
         ))}
       </div>
-      <CreativeDetailDialog creative={opened} now={now} onClose={() => setOpened(null)} />
-    </>
+      <CreativeDetailDialog
+        competitorId={competitor.id}
+        creative={opened}
+        now={now}
+        onClose={() => setOpened(null)}
+      />
+    </div>
   );
 }
 
@@ -232,22 +258,88 @@ function hasComparePrice(product: TrackedProduct): boolean {
   return product.compareAtPrice !== null && product.compareAtPrice !== product.lowestPrice;
 }
 
-function ProductsView({ competitor }: { competitor: CompetitorDetail }) {
-  const products = useQuery(productsQuery(competitor.id));
+/** Opens a product from a click on its row, unless the click was on a link of the row or selected text. */
+function openOnClick(event: MouseEvent<HTMLElement>, open: () => void): void {
+  if ((event.target as HTMLElement).closest('a, button')) return;
+  if (window.getSelection()?.isCollapsed === false) return;
+  open();
+}
 
-  if (products.isPending) return <Skeleton className="h-64 rounded-xl" />;
-  if (products.isError) return <QueryErrorState title="The products could not be loaded" query={products} />;
+/** Opens a product from the keyboard while its row has the focus. A key on a link of the row is the link's. */
+function openOnKey(event: KeyboardEvent<HTMLElement>, open: () => void): void {
+  if (event.target !== event.currentTarget) return;
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  open();
+}
+
+/** What makes a row of the list of products open its product: by a click, and by Enter or Space while it has the focus. */
+function rowThatOpens(product: TrackedProduct, onOpen: (productId: string) => void) {
+  const open = () => onOpen(product.id);
+  return {
+    'data-product-id': product.id,
+    tabIndex: 0,
+    'aria-haspopup': 'dialog' as const,
+    onClick: (event: MouseEvent<HTMLElement>) => openOnClick(event, open),
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => openOnKey(event, open),
+  };
+}
+
+// A row that opens says so by its pointer, and shows where the focus is.
+const ROW_THAT_OPENS =
+  'cursor-pointer focus-visible:bg-foreground/[0.05] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring';
+
+function ProductsView({
+  competitor,
+  now,
+  openedId,
+  onOpen,
+  onClose,
+}: {
+  competitor: CompetitorDetail;
+  now: number;
+  /** The product that is open over the list. Null when none is. */
+  openedId: string | null;
+  onOpen: (productId: string) => void;
+  onClose: () => void;
+}) {
+  const products = useQuery(productsQuery(competitor.id));
+  // A product can be opened by its address before the list is here, and when the list is empty.
+  const opened = (
+    <ProductDetailDialog competitorId={competitor.id} productId={openedId} now={now} onClose={onClose} />
+  );
+
+  if (products.isPending) {
+    return (
+      <>
+        <Skeleton className="h-64 rounded-xl" />
+        {opened}
+      </>
+    );
+  }
+
+  if (products.isError) {
+    return (
+      <>
+        <QueryErrorState title="The products could not be loaded" query={products} />
+        {opened}
+      </>
+    );
+  }
   if (products.data.products.length === 0) {
     return (
-      <EmptyState
-        variant="card"
-        title="No products yet"
-        description={
-          competitor.storeDomain === null
-            ? 'This competitor is tracked by its ads alone. Add its store address in the settings to track its products and prices.'
-            : 'A product shows here once an ad links to its page on the store.'
-        }
-      />
+      <>
+        <EmptyState
+          variant="card"
+          title="No products yet"
+          description={
+            competitor.storeDomain === null
+              ? 'This competitor is tracked by its ads alone. Add its store address in the settings to track its products and prices.'
+              : 'A product shows here once an ad links to its page on the store.'
+          }
+        />
+        {opened}
+      </>
     );
   }
 
@@ -255,14 +347,21 @@ function ProductsView({ competitor }: { competitor: CompetitorDetail }) {
     <TableCard data-slot="product-table">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-2.5">
         <span className="text-sm text-muted-foreground">{countOf(products.data.products.length, 'product')}</span>
-        <span className="text-xs text-muted-foreground">The products that the most live ads lead to come first.</span>
+        <span className="text-xs text-muted-foreground">
+          The products that the most live ads lead to come first. Open one to see its ads, its price history and what
+          the store says about it.
+        </span>
       </div>
       {/* A phone has no room for five columns, so each product is a short block there. */}
       <ul className="divide-y divide-border sm:hidden">
         {products.data.products.map((product) => {
           const href = safeHref(product.url);
           return (
-            <li key={product.id} className="flex flex-col gap-1 px-4 py-3 text-sm">
+            <li
+              key={product.id}
+              {...rowThatOpens(product, onOpen)}
+              className={cn('flex flex-col gap-1 px-4 py-3 text-sm hover:bg-foreground/[0.03]', ROW_THAT_OPENS)}
+            >
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 {href ? (
                   <a href={href} target="_blank" rel="noreferrer" className="font-medium underline-offset-4 hover:underline">
@@ -271,7 +370,10 @@ function ProductsView({ competitor }: { competitor: CompetitorDetail }) {
                 ) : (
                   <span className="font-medium">{productLabel(product)}</span>
                 )}
-                <AvailabilityBadge state={product.state} />
+                <span className="flex items-center gap-1.5">
+                  <ProductStateBadge state={product.state} />
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                </span>
               </div>
               {product.lowestPrice === null ? null : (
                 <div className="flex flex-wrap items-baseline gap-x-2">
@@ -299,13 +401,16 @@ function ProductsView({ competitor }: { competitor: CompetitorDetail }) {
             <TableHead>Availability</TableHead>
             <TableHead className="text-right">Live ads</TableHead>
             <TableHead className="text-right">Last checked</TableHead>
+            <TableHead className="w-8">
+              <span className="sr-only">Opens the product</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {products.data.products.map((product) => {
             const href = safeHref(product.url);
             return (
-              <TableRow key={product.id}>
+              <TableRow key={product.id} {...rowThatOpens(product, onOpen)} className={ROW_THAT_OPENS}>
                 <TableCell className="min-w-48">
                   {href ? (
                     <a href={href} target="_blank" rel="noreferrer" className="font-medium underline-offset-4 hover:underline">
@@ -317,7 +422,7 @@ function ProductsView({ competitor }: { competitor: CompetitorDetail }) {
                 </TableCell>
                 <TableCell className="text-right whitespace-nowrap">
                   {product.lowestPrice === null ? (
-                    <span className="text-muted-foreground">-</span>
+                    <span className="text-muted-foreground">Not known</span>
                   ) : (
                     <span className="inline-flex flex-col items-end">
                       <span className="font-mono text-sm tabular-nums">{priceText(product)}</span>
@@ -330,21 +435,22 @@ function ProductsView({ competitor }: { competitor: CompetitorDetail }) {
                   )}
                 </TableCell>
                 <TableCell>
-                  {product.state === 'not_shopify' || product.state === 'unknown' ? (
-                    <span className="text-muted-foreground">-</span>
-                  ) : (
-                    <AvailabilityBadge state={product.state} />
-                  )}
+                  {/* A product no check has read says why in words, as its detail does. */}
+                  <ProductStateBadge state={product.state} />
                 </TableCell>
                 <TableCell className="text-right font-mono tabular-nums">{formatNumber(product.liveCreatives)}</TableCell>
                 <TableCell className="text-right whitespace-nowrap text-muted-foreground">
-                  {product.lastObservedAt === null ? '-' : formatDate(product.lastObservedAt)}
+                  {product.lastObservedAt === null ? 'Never' : formatDate(product.lastObservedAt)}
+                </TableCell>
+                <TableCell className="w-8 text-muted-foreground">
+                  <ChevronRight className="size-4" aria-hidden />
                 </TableCell>
               </TableRow>
             );
           })}
         </TableBody>
       </Table>
+      {opened}
     </TableCard>
   );
 }
@@ -362,9 +468,31 @@ function LoadingPage() {
 
 export function CompetitorPage() {
   const { competitorId } = route.useParams();
-  const { view = 'timeline' } = route.useSearch();
+  const { view = 'timeline', product: openedProduct = null } = route.useSearch();
   const navigate = route.useNavigate();
+  const router = useRouter();
   const [firstLoadSeen, setFirstLoadSeen] = useState(false);
+  // True once a product was opened from the list on this page, so that closing it can go back one step.
+  const openedFromList = useRef(false);
+
+  /** Opens a product over the list, as a step of its own in the browser's history. */
+  const openProduct = (productId: string) => {
+    openedFromList.current = true;
+    void navigate({ search: { view: 'products', product: productId } });
+  };
+  /**
+   * Closes the product. One that was opened from the list is closed by going
+   * back, so the back button does not open it again. One that came with the
+   * address has no step before it on this page, so its step is replaced.
+   */
+  const closeProduct = () => {
+    if (openedFromList.current) {
+      openedFromList.current = false;
+      router.history.back();
+    } else {
+      void navigate({ search: { view: 'products' }, replace: true });
+    }
+  };
 
   const competitor = useQuery({
     ...competitorQuery(competitorId),
@@ -373,7 +501,10 @@ export function CompetitorPage() {
       query.state.data && isOnFirstLoad(query.state.data.competitor) ? FIRST_LOAD_POLL_MS : false,
   });
   const detail = competitor.data?.competitor;
-  const live = useQuery({ ...creativesQuery(competitorId, 'live'), enabled: detail?.state !== 'needs_page' && !!detail });
+  const live = useQuery({
+    ...creativeGroupsQuery(competitorId, 'live'),
+    enabled: detail?.state !== 'needs_page' && !!detail,
+  });
   const products = useQuery({ ...productsQuery(competitorId), enabled: !!detail });
 
   // The counts on the tabs were read while the first load ran, so they are read again when it ends.
@@ -458,7 +589,8 @@ export function CompetitorPage() {
             </TabsTrigger>
             <TabsTrigger value="creatives" className="px-3" disabled={needsPage}>
               Live ads
-              {live.data ? <span className="text-muted-foreground tabular-nums">{live.data.creatives.length}</span> : null}
+              {/* The number of ads, however many of them are versions of one. */}
+              {live.data ? <span className="text-muted-foreground tabular-nums">{live.data.creativesTotal}</span> : null}
             </TabsTrigger>
             <TabsTrigger value="products" className="px-3" disabled={needsPage}>
               Products
@@ -479,7 +611,13 @@ export function CompetitorPage() {
           <CreativesView competitor={detail} now={now} />
         </TabsContent>
         <TabsContent value="products">
-          <ProductsView competitor={detail} />
+          <ProductsView
+            competitor={detail}
+            now={now}
+            openedId={view === 'products' ? openedProduct : null}
+            onOpen={openProduct}
+            onClose={closeProduct}
+          />
         </TabsContent>
         <TabsContent value="settings">
           {/* A new key makes a new form, so its fields start from the competitor as it is now. */}

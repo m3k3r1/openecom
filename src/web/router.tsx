@@ -46,13 +46,20 @@ const appRoute = createRoute({
 
 const watchlistRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: WatchlistPage });
 
+// The id of a product in an address: letters, digits and hyphens, as the app gives its ids.
+const PRODUCT_ID = /^[A-Za-z0-9-]{1,100}$/;
+
 const competitorRoute = createRoute({
   getParentRoute: () => appRoute,
   // The digests link to this address, so it stays as it is.
   path: '/competitors/$competitorId',
   component: CompetitorPage,
-  validateSearch: (search: Record<string, unknown>): { view?: CompetitorView } => {
+  validateSearch: (search: Record<string, unknown>): { view?: CompetitorView; product?: string } => {
     const view = COMPETITOR_VIEWS.find((one) => one === search.view);
+    // A product is opened over the list of products, so its id counts only there.
+    if (view === 'products' && typeof search.product === 'string' && PRODUCT_ID.test(search.product)) {
+      return { view, product: search.product };
+    }
     // The timeline is the view of the plain address.
     return view && view !== 'timeline' ? { view } : {};
   },

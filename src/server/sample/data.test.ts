@@ -15,9 +15,13 @@ import type {
   CompetitorListResponse,
   CompetitorResponse,
   CompetitorSummary,
+  CreativeGroupListResponse,
   CreativeListResponse,
   CreativeSummary,
+  CreativeVersionsResponse,
   PageDetails,
+  ProductDetail,
+  ProductDetailResponse,
   ProductListResponse,
   TimelineEntry,
   TimelineResponse,
@@ -42,9 +46,15 @@ interface StoreRead {
   timeline: TimelineResponse;
   creatives: CreativeSummary[];
   products: TrackedProduct[];
+  /** Each product of the list, read by itself, in the order of the list. */
+  opened: ProductDetail[];
+  /** The creatives with the versions of a creative put together. */
+  grouped: CreativeGroupListResponse;
+  /** The group of the lead of each of those groups, in their order. */
+  versions: CreativeVersionsResponse[];
 }
 
-/** Everything the five read routes answer to one reader. */
+/** Everything the eight read routes answer to one reader. */
 interface Watchlist {
   competitors: CompetitorSummary[];
   stores: StoreRead[];
@@ -62,11 +72,25 @@ async function readAll(app: App, headers: Headers = {}): Promise<Watchlist> {
   const stores: StoreRead[] = [];
   for (const { id } of competitors) {
     const address = `/api/competitors/${id}`;
+    const { products } = await get<ProductListResponse>(app, `${address}/products`, headers);
+    const opened: ProductDetail[] = [];
+    for (const product of products) {
+      const read = await get<ProductDetailResponse>(app, `${address}/products/${product.id}`, headers);
+      opened.push(read.product);
+    }
+    const grouped = await get<CreativeGroupListResponse>(app, `${address}/creatives/groups`, headers);
+    const versions: CreativeVersionsResponse[] = [];
+    for (const { lead } of grouped.groups) {
+      versions.push(await get<CreativeVersionsResponse>(app, `${address}/creatives/${lead.id}/versions`, headers));
+    }
     stores.push({
+      grouped,
+      versions,
       detail: (await get<CompetitorResponse>(app, address, headers)).competitor,
       timeline: await get<TimelineResponse>(app, `${address}/timeline`, headers),
       creatives: (await get<CreativeListResponse>(app, `${address}/creatives`, headers)).creatives,
-      products: (await get<ProductListResponse>(app, `${address}/products`, headers)).products,
+      products,
+      opened,
     });
   }
   return { competitors, stores };
@@ -85,13 +109,29 @@ async function refusal(response: Response): Promise<{ status: number; code: stri
   return { status: response.status, code: ((await response.json()) as ApiError).code };
 }
 
-/** The four addresses that read one competitor. */
-function readAddresses(id: string): string[] {
+// A product and a creative of the sample set, and the competitor they belong to.
+const SAMPLE_TENT = 'sample-tarnfell-product-drift-2p-tent';
+const SAMPLE_TENT_SALE = 'sample-tarnfell-creative-09';
+const SAMPLE_TENT_STORE = 'sample-tarnfell';
+
+/**
+ * The eight addresses that read one competitor: the six of the competitor,
+ * one product of it and the versions of one creative of it.
+ */
+function readAddresses(id: string, productId = SAMPLE_TENT, creativeId = SAMPLE_TENT_SALE): string[] {
   const address = `/api/competitors/${id}`;
-  return [address, `${address}/timeline`, `${address}/creatives`, `${address}/products`];
+  return [
+    address,
+    `${address}/timeline`,
+    `${address}/creatives`,
+    `${address}/creatives/groups`,
+    `${address}/creatives/${creativeId}/versions`,
+    `${address}/products`,
+    `${address}/products/${productId}`,
+  ];
 }
 
-/** Every creative a reader was shown, on the lists and on the timelines. */
+/** Every creative a reader was shown: on the lists, on the timelines and with the products. */
 function creativesOf(read: Watchlist): CreativeSummary[] {
   return read.stores.flatMap((store) => [
     ...store.creatives,
@@ -99,7 +139,20 @@ function creativesOf(read: Watchlist): CreativeSummary[] {
       ...(entry.creative ? [entry.creative] : []),
       ...entry.linkedCreatives,
     ]),
+    ...store.opened.flatMap((product) => [...product.linkedCreatives.live, ...product.linkedCreatives.stopped]),
+    ...store.grouped.groups.map((group) => group.lead),
+    ...store.versions.flatMap((group) => group.members),
   ]);
+}
+
+/**
+ * The type of every value of an object, to compare two objects of one kind
+ * by: `text`, `number`, `flag` or `list`, and `null` where there is none.
+ */
+function valueTypes(value: object): Record<string, string> {
+  const typeOf = (one: unknown) =>
+    Array.isArray(one) ? 'list' : one === null ? 'null' : typeof one === 'boolean' ? 'flag' : typeof one;
+  return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, typeOf(one)]));
 }
 
 /**
@@ -368,6 +421,203 @@ describe('the sample set', () => {
     expect(all.some((details) => details.relatedPages.length > 0)).toBe(true);
   });
 
+  it('opens every product on a sample list by itself, with what the list says about it and the ads that lead to it', async () => {
+    const read = await readAll(app);
+
+    for (const { products, opened, creatives } of read.stores) {
+      expect(opened.map((product) => product.id)).toEqual(products.map((product) => product.id));
+      for (const [index, product] of opened.entries()) {
+        // The product by itself says what its line on the list says.
+        expect(product, product.id).toMatchObject(products[index] ?? {});
+
+        const leadsHere = (creative: CreativeSummary) => creative.links.some((link) => link.product?.id === product.id);
+        expect(product.linkedCreatives, product.id).toEqual({
+          live: creatives.filter((creative) => creative.state === 'live' && leadsHere(creative)),
+          liveTotal: product.liveCreatives,
+          stopped: creatives.filter((creative) => creative.state === 'stopped' && leadsHere(creative)),
+          stoppedTotal: creatives.filter((creative) => creative.state === 'stopped' && leadsHere(creative)).length,
+        });
+        expect(product.linkedCreatives.live, product.id).toHaveLength(product.liveCreatives);
+      }
+    }
+    // The set shows a product with running ads, one with only stopped ads, and one with both.
+    const all = read.stores.flatMap((store) => store.opened);
+    const counts = all.map((product) => [product.linkedCreatives.liveTotal, product.linkedCreatives.stoppedTotal]);
+    expect(counts.some(([live, stopped]) => (live ?? 0) > 0 && stopped === 0)).toBe(true);
+    expect(counts.some(([live, stopped]) => live === 0 && (stopped ?? 0) > 0)).toBe(true);
+    expect(counts.some(([live, stopped]) => (live ?? 0) > 0 && (stopped ?? 0) > 0)).toBe(true);
+  });
+
+  it('gives a sample product that a check has read what the store says about it, and a history that ends in what it shows now', async () => {
+    const read = await readAll(app);
+    const all = read.stores.flatMap((store) => store.opened);
+    const readOnce = all.filter((product) => product.lastObservedAt !== null);
+    expect(readOnce.length).toBeGreaterThanOrEqual(10);
+
+    for (const product of readOnce) {
+      const { details, priceHistory } = product;
+      if (!details) throw new Error(`${product.id} has no details`);
+      expect(product.brand, product.id).toEqual(expect.any(String));
+      expect(product.productType, product.id).toEqual(expect.any(String));
+      expect(details.description?.length, product.id).toBeGreaterThan(80);
+      expect(details.tags.length, product.id).toBeGreaterThan(0);
+      expect(details.variants.length, product.id).toBeGreaterThan(0);
+      expect(product.variantCount, product.id).toBe(details.variants.length);
+      // Each value of an option is a variant.
+      for (const option of details.options) {
+        expect(details.variants.map((variant) => variant.title), product.id).toEqual(option.values);
+      }
+      // The prices of the variants are the prices of the product.
+      const prices = details.variants.map((variant) => Number(variant.price));
+      expect(Math.min(...prices), product.id).toBe(Number(product.lowestPrice));
+      expect(Math.max(...prices), product.id).toBe(Number(product.highestPrice));
+      // An image address on a real site could show a real image, and one on a sample domain loads nothing.
+      expect(details.images, product.id).toEqual([]);
+
+      const times = priceHistory.map((seen) => seen.observedAt);
+      expect(times.length, product.id).toBeGreaterThan(1);
+      expect(times, product.id).toEqual([...times].sort((a, b) => b - a));
+      expect(new Set(times).size, product.id).toBe(times.length);
+      expect(product.priceHistoryTotal, product.id).toBe(priceHistory.length);
+      // The last check that read the product found what the product shows now.
+      const lastRead = priceHistory.find((seen) => seen.state !== 'removed');
+      expect(lastRead, product.id).toMatchObject({
+        observedAt: product.lastObservedAt,
+        currency: product.currency,
+        lowestPrice: product.lowestPrice,
+        highestPrice: product.highestPrice,
+        compareAtPrice: product.compareAtPrice,
+      });
+      expect(product.lastCheckedAt, product.id).toBeGreaterThanOrEqual(product.lastObservedAt ?? 0);
+    }
+
+    // The history of the tent holds the price it had before the sale and the one since.
+    const tent = all.find((product) => product.id === SAMPLE_TENT);
+    expect([...new Set(tent?.priceHistory.map((seen) => seen.lowestPrice))]).toEqual(['239.00', '289.00']);
+    // A product that is gone from its store ends in the check that found it gone, which read no price.
+    const gone = all.find((product) => product.state === 'removed');
+    expect(gone?.priceHistory[0]).toMatchObject({ state: 'removed', lowestPrice: null, currency: null });
+    expect(gone?.priceHistory[1]).toMatchObject({ state: 'available', lowestPrice: gone?.lowestPrice });
+    // One store publishes how many it has left and a rating, and the others do not.
+    const quantities = all.flatMap((product) => product.details?.variants.map((variant) => variant.inventoryQuantity) ?? []);
+    expect(quantities.some((quantity) => quantity === null)).toBe(true);
+    expect(quantities.some((quantity) => typeof quantity === 'number' && quantity > 0)).toBe(true);
+    expect(all.some((product) => product.details?.rating === null)).toBe(true);
+    expect(all.some((product) => typeof product.details?.rating === 'number')).toBe(true);
+    // A variant of a product that is sold out can be bought nowhere, and none is left of it.
+    const soldOut = all.find((product) => product.state === 'out_of_stock');
+    expect(soldOut?.details?.variants.every((variant) => variant.available === false)).toBe(true);
+    expect(soldOut?.details?.variants.every((variant) => variant.inventoryQuantity === 0)).toBe(true);
+  });
+
+  it('gives a sample product that no check has read no details and no history', async () => {
+    const read = await readAll(app);
+    const unread = read.stores.flatMap((store) => store.opened).filter((product) => product.lastObservedAt === null);
+
+    expect(unread.map((product) => product.state).sort()).toEqual([
+      'not_shopify',
+      'not_shopify',
+      'not_shopify',
+      'not_shopify',
+      'unknown',
+    ]);
+    for (const product of unread) {
+      expect(product, product.id).toMatchObject({
+        name: null,
+        brand: null,
+        productType: null,
+        variantCount: null,
+        details: null,
+        priceHistory: [],
+        priceHistoryTotal: 0,
+      });
+      // A product no check has asked for yet has no time of a check.
+      expect(product.lastCheckedAt === null, product.id).toBe(product.state === 'unknown');
+    }
+  });
+
+  it('answers 404 for a sample product under another sample competitor, and for an id that is no product', async () => {
+    expect((await app.request(`/api/competitors/${SAMPLE_TENT_STORE}/products/${SAMPLE_TENT}`)).status).toBe(200);
+
+    for (const address of [
+      `/api/competitors/sample-pellwick/products/${SAMPLE_TENT}`,
+      `/api/competitors/${SAMPLE_TENT_STORE}/products/no-such-product`,
+      `/api/competitors/no-such-store/products/${SAMPLE_TENT}`,
+    ]) {
+      expect(await refusal(await app.request(address)), address).toEqual({ status: 404, code: 'NOT_FOUND' });
+    }
+  });
+
+  it('puts the versions of a creative together by the rule of a real competitor, and holds a group of three', async () => {
+    const read = await readAll(app);
+
+    for (const { creatives, grouped, versions, detail } of read.stores) {
+      // Every creative is in one group, and the groups stand for all of them.
+      expect(grouped.creativesTotal, detail.name).toBe(creatives.length);
+      expect(
+        versions.reduce((sum, group) => sum + group.storedMembers, 0),
+        detail.name,
+      ).toBe(creatives.length);
+      for (const [index, group] of grouped.groups.entries()) {
+        const members = creatives.filter((creative) => creative.versionGroupId === group.lead.versionGroupId);
+        expect(group.storedMembers, group.lead.id).toBe(members.length);
+        expect(group.versionCount, group.lead.id).toBe(
+          Math.max(members.length, ...members.map((member) => member.versionCount ?? 0)),
+        );
+        // The lead is the member that started first, and the group of the lead is that group.
+        const starts = members.map((member) => member.startedAt ?? Number.POSITIVE_INFINITY);
+        expect(group.lead.startedAt, group.lead.id).toBe(Math.min(...starts));
+        expect(versions[index]?.members.map((member) => member.id).sort(), group.lead.id).toEqual(
+          members.map((member) => member.id).sort(),
+        );
+        expect(versions[index], group.lead.id).toMatchObject({
+          storedMembers: group.storedMembers,
+          versionCount: group.versionCount,
+        });
+      }
+      // An id of the library has at most 20 digits, and the id of a sample group has more.
+      for (const creative of creatives) expect(creative.versionGroupId, creative.id).toMatch(/^\d{24}$/);
+    }
+
+    const tarnfell = read.stores.find((store) => store.detail.id === SAMPLE_TENT_STORE);
+    const sale = tarnfell?.grouped.groups.find((group) => group.lead.id === SAMPLE_TENT_SALE);
+    // The library reports four versions of the sale's creative, and three of them are stored.
+    expect(sale).toMatchObject({ storedMembers: 3, versionCount: 4 });
+    const members = tarnfell?.versions[tarnfell.grouped.groups.indexOf(sale as never)]?.members ?? [];
+    expect(members.map((member) => member.id)).toEqual([
+      'sample-tarnfell-creative-09',
+      'sample-tarnfell-creative-13',
+      'sample-tarnfell-creative-14',
+    ]);
+    // The versions say the same and show an image of their own each.
+    expect(new Set(members.map((member) => member.text)).size).toBe(1);
+    expect(new Set(members.map((member) => member.media[0]?.url)).size).toBe(3);
+    // Its running creatives are fewer groups than creatives, and every other sample group has one member.
+    const live = await get<CreativeGroupListResponse>(app, `/api/competitors/${SAMPLE_TENT_STORE}/creatives/groups?state=live`);
+    expect([live.creativesTotal, live.groups.length]).toEqual([9, 7]);
+    const stopped = await get<CreativeGroupListResponse>(app, `/api/competitors/${SAMPLE_TENT_STORE}/creatives/groups?state=stopped`);
+    expect(stopped.creativesTotal).toBe(stopped.groups.length);
+    expect(live.creativesTotal + stopped.creativesTotal).toBe(tarnfell?.creatives.length);
+  });
+
+  it('answers 404 for the versions of a sample creative under another sample competitor, and for an id that is no creative', async () => {
+    const versions = (store: string, creativeId: string) => `/api/competitors/${store}/creatives/${creativeId}/versions`;
+    expect((await app.request(versions(SAMPLE_TENT_STORE, SAMPLE_TENT_SALE))).status).toBe(200);
+
+    for (const address of [
+      versions('sample-pellwick', SAMPLE_TENT_SALE),
+      versions(SAMPLE_TENT_STORE, 'no-such-creative'),
+      versions('no-such-store', SAMPLE_TENT_SALE),
+      '/api/competitors/no-such-store/creatives/groups',
+    ]) {
+      expect(await refusal(await app.request(address)), address).toEqual({ status: 404, code: 'NOT_FOUND' });
+    }
+    expect(await refusal(await app.request(`/api/competitors/${SAMPLE_TENT_STORE}/creatives/groups?state=all`))).toEqual({
+      status: 400,
+      code: 'INVALID_REQUEST',
+    });
+  });
+
   it('holds a product whose price dropped on the day a creative that leads to it started', async () => {
     const read = await readAll(app);
     const entries = read.stores.flatMap((store) => store.timeline.events);
@@ -506,8 +756,20 @@ describe('the sample set next to a real competitor', () => {
   beforeEach(async () => {
     tracker = await startTracker();
     competitorId = tracker.follow();
+    // The store says everything about the product that a store can say, so every kind of object shows.
     const sell = (price: string, available: boolean) =>
-      tracker.fake.setProduct(rawProduct({ url: PACK, variants: [{ id: '44000000000901', price, available }] }));
+      tracker.fake.setProduct(
+        rawProduct({
+          url: PACK,
+          brand: 'North Peak Supply',
+          type: 'Packs',
+          description: 'A 30 litre pack for a weekend away.',
+          tags: ['pack', 'weekend'],
+          options: [{ name: 'Colour', values: ['Fern'] }],
+          images: ['https://north-peak.example/cdn/pack-fern.jpg'],
+          variants: [{ id: '44000000000901', title: 'Fern', price, compareAtPrice: '75.00', available }],
+        }),
+      );
 
     sell('60.00', true);
     tracker.fake.setPage(NORTH_PEAK, {
@@ -548,7 +810,10 @@ describe('the sample set next to a real competitor', () => {
       note('the counts of a week', competitor.lastWeek);
       for (const creative of competitor.newestCreatives) note('a newest creative', creative);
     }
-    for (const { detail, timeline, products } of read.stores) {
+    for (const { detail, timeline, products, opened, grouped, versions } of read.stores) {
+      note('the creatives of a competitor by group', grouped);
+      for (const group of grouped.groups) note('a group of creatives', group);
+      for (const group of versions) note('the versions of a creative', group);
       note('a competitor', detail);
       note('a page', detail.page);
       note('the details of a page', detail.pageDetails);
@@ -563,6 +828,14 @@ describe('the sample set next to a real competitor', () => {
         note(`the values after a ${entry.type}`, entry.change?.after ?? null);
       }
       for (const product of products) note('a product on the list', product);
+      for (const product of opened) {
+        note('a product read by itself', product);
+        note('what the store says about a product', product.details);
+        for (const option of product.details?.options ?? []) note('an option of a product', option);
+        for (const variant of product.details?.variants ?? []) note('a variant of a product', variant);
+        for (const seen of product.priceHistory) note('what a check of a product found', seen);
+        note('the creatives that lead to a product', product.linkedCreatives);
+      }
     }
     for (const creative of creativesOf(read)) {
       note('a creative', creative);
@@ -613,9 +886,60 @@ describe('the sample set next to a real competitor', () => {
     }
   });
 
+  it('gives what a sample product says about itself the types that a real one has', async () => {
+    const real = await readAll(tracker.app, tracker.user.headers);
+    const sample = await readAll(tracker.app);
+
+    const [realProduct] = real.stores[0]?.opened ?? [];
+    if (!realProduct?.details) throw new Error('The real competitor has no product with details');
+    const [realVariant] = realProduct.details.variants;
+    const [realSeen] = realProduct.priceHistory;
+    if (!realVariant || !realSeen) throw new Error('The real product has no variant or no check');
+    const realTypes = { ...valueTypes(realProduct), ...valueTypes(realProduct.details) };
+    // The product the fake describes has a value for everything but a rating, which an ordinary store publishes none of.
+    expect(Object.entries(realTypes).filter(([, type]) => type === 'null').map(([key]) => key).sort()).toEqual([
+      'rating',
+      'reviewCount',
+    ]);
+
+    const fits = (types: Record<string, string>, like: Record<string, string>, what: string) => {
+      for (const [key, type] of Object.entries(types)) {
+        // A sample value may be missing. Where there is one, its type is that of the real one.
+        if (type !== 'null' && like[key] !== 'null') expect(type, `${what} ${key}`).toBe(like[key]);
+      }
+    };
+    const sampleProducts = sample.stores.flatMap((store) => store.opened);
+    for (const product of sampleProducts) {
+      fits(valueTypes(product), realTypes, product.id);
+      if (product.details) fits(valueTypes(product.details), realTypes, product.id);
+      for (const variant of product.details?.variants ?? []) fits(valueTypes(variant), valueTypes(realVariant), product.id);
+      for (const seen of product.priceHistory) fits(valueTypes(seen), valueTypes(realSeen), product.id);
+      for (const tag of product.details?.tags ?? []) expect(tag, product.id).toEqual(expect.any(String));
+    }
+    // A rating and a quantity are numbers where the sample has them.
+    const rated = sampleProducts.filter((product) => product.details?.rating != null);
+    expect(rated.length).toBeGreaterThan(0);
+    for (const product of rated) {
+      expect(product.details?.rating, product.id).toEqual(expect.any(Number));
+      expect(product.details?.reviewCount, product.id).toEqual(expect.any(Number));
+    }
+  });
+
   it('answers 404 to a visitor with no session who asks for the real competitor', async () => {
-    for (const address of readAddresses(competitorId)) {
+    const [realProduct] = (await readAll(tracker.app, tracker.user.headers)).stores[0]?.products ?? [];
+    if (!realProduct) throw new Error('The real competitor has no product');
+
+    const [realCreative] = (await readAll(tracker.app, tracker.user.headers)).stores[0]?.creatives ?? [];
+    if (!realCreative) throw new Error('The real competitor has no creative');
+
+    for (const address of readAddresses(competitorId, realProduct.id, realCreative.id)) {
       expect(await refusal(await tracker.app.request(address)), address).toEqual({ status: 404, code: 'NOT_FOUND' });
     }
+    // A sample competitor has no creative of a workspace either.
+    const mixedCreative = `/api/competitors/${SAMPLE_TENT_STORE}/creatives/${realCreative.id}/versions`;
+    expect(await refusal(await tracker.app.request(mixedCreative))).toEqual({ status: 404, code: 'NOT_FOUND' });
+    // A sample competitor has no product of a workspace either.
+    const mixed = `/api/competitors/${SAMPLE_TENT_STORE}/products/${realProduct.id}`;
+    expect(await refusal(await tracker.app.request(mixed))).toEqual({ status: 404, code: 'NOT_FOUND' });
   });
 });

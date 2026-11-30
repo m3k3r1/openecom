@@ -3,6 +3,13 @@
 // before the app started to watch, so they sit under one group at the end and
 // do not crowd out the changes a refresh found.
 //
+// Meta's library counts some ads as versions of one ad. Each version has its
+// own entry on the server. The entries of one day about versions of one ad
+// show as one entry here, with the count and the version that started first.
+// The day is the day in the browser's time zone, so this is done here, over
+// every entry loaded so far: when an older page loads, its entries join the
+// ones of the same day, and the count is right from then on.
+//
 // The timeline can be narrowed to one kind of entry. The page that shows it
 // holds the choice and asks the server for the entries of that kind, so the
 // choice covers the whole history and not only the pages read so far.
@@ -30,6 +37,7 @@ import type {
   TimelineEntry,
   TimelineEventType,
 } from '../../shared/types';
+import { startedBefore } from '../../shared/versions';
 import { cn } from '../lib/cn';
 import { countOf, dayKey, formatDay, formatPrice, formatTime, productLabel, safeHref } from '../lib/format';
 import { CreativeLinks, CreativeMedia, CreativeThumbButton, creativeName, runSummary } from './creative-card';
@@ -38,13 +46,23 @@ import { EmptyState } from './empty-state';
 import { Button } from './ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 
+/**
+ * An entry as the timeline shows it: an entry of the server, or the entries
+ * of one day about versions of one ad as one. Such an entry is the entry of
+ * the version that started first.
+ */
+export interface ShownEntry extends TimelineEntry {
+  /** How many entries this one stands for. One for an entry that stands for itself. */
+  versions: number;
+}
+
 /** The entries of one day, the newest first. */
 interface DayGroup {
   /** The day as `YYYY-MM-DD`, in the browser's time zone. */
   key: string;
   /** A moment of the day, to write its date from. */
   at: number;
-  entries: TimelineEntry[];
+  entries: ShownEntry[];
 }
 
 interface GroupedTimeline {
@@ -52,18 +70,48 @@ interface GroupedTimeline {
   days: DayGroup[];
   /** The entries of the first load, by day, the newest day first. */
   baseline: DayGroup[];
+  /** How many entries the first load shows, with the versions of one ad on one day as one. */
   baselineCount: number;
 }
 
+/**
+ * Puts the entries of one day about versions of one ad together, each kind
+ * of entry by itself. The one entry stands where the newest of them stood.
+ * An entry about an ad with no group stays as it is, and so does one about a
+ * product.
+ */
+function mergeVersions(entries: TimelineEntry[]): ShownEntry[] {
+  const shown: ShownEntry[] = [];
+  const places = new Map<string, number>();
+  for (const entry of entries) {
+    const group = entry.creative?.versionGroupId ?? null;
+    const key = `${entry.type} ${entry.isRestart ? 'restart' : 'first'} ${group}`;
+    const place = group === null ? undefined : places.get(key);
+    const held = place === undefined ? undefined : shown[place];
+    if (place === undefined || !held?.creative || !entry.creative) {
+      if (group !== null) places.set(key, shown.length);
+      shown.push({ ...entry, versions: 1 });
+      continue;
+    }
+    const lead = startedBefore(entry.creative, held.creative) ? entry : held;
+    shown[place] = { ...lead, versions: held.versions + 1 };
+  }
+  return shown;
+}
+
 function byDay(entries: TimelineEntry[]): DayGroup[] {
-  const groups: DayGroup[] = [];
+  const days: { key: string; at: number; entries: TimelineEntry[] }[] = [];
   for (const entry of entries) {
     const key = dayKey(entry.happenedAt);
-    const last = groups.at(-1);
+    const last = days.at(-1);
     if (last && last.key === key) last.entries.push(entry);
-    else groups.push({ key, at: entry.happenedAt, entries: [entry] });
+    else days.push({ key, at: entry.happenedAt, entries: [entry] });
   }
-  return groups;
+  return days.map((day) => ({ ...day, entries: mergeVersions(day.entries) }));
+}
+
+function shownCount(groups: DayGroup[]): number {
+  return groups.reduce((sum, group) => sum + group.entries.length, 0);
 }
 
 /**
@@ -73,11 +121,11 @@ function byDay(entries: TimelineEntry[]): DayGroup[] {
  */
 export function groupTimeline(entries: TimelineEntry[]): GroupedTimeline {
   const sorted = [...entries].sort((a, b) => b.happenedAt - a.happenedAt);
-  const baseline = sorted.filter((entry) => entry.isBaseline);
+  const baseline = byDay(sorted.filter((entry) => entry.isBaseline));
   return {
     days: byDay(sorted.filter((entry) => !entry.isBaseline)),
-    baseline: byDay(baseline),
-    baselineCount: baseline.length,
+    baseline,
+    baselineCount: shownCount(baseline),
   };
 }
 
@@ -241,14 +289,21 @@ function ProductEntry({ entry, onOpen }: { entry: TimelineEntry; onOpen: (creati
 function Entry({
   entry,
   now,
+  mayGrow,
   onOpen,
 }: {
-  entry: TimelineEntry;
+  entry: ShownEntry;
   now: number;
+  /** True when an older page can still hold entries that belong to this one. */
+  mayGrow: boolean;
   onOpen: (creative: CreativeSummary) => void;
 }) {
   const look = lookOf(entry);
   const Icon = look.icon;
+  const label =
+    entry.versions > 1
+      ? `${look.label}, ${countOf(entry.versions, 'version')}${mayGrow ? ' so far' : ''}`
+      : look.label;
   return (
     <li data-slot="timeline-entry" data-entry-type={entry.type} className="flex gap-3 px-4 py-3 text-sm">
       <span className={cn('mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full', look.tint)}>
@@ -256,7 +311,7 @@ function Entry({
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <span className="font-medium">{look.label}</span>
+          <span className="font-medium">{label}</span>
           {/* The library dates a start or an end by its day. Only a change a refresh found has a time of day. */}
           {entry.happenedAt === entry.observedAt ? (
             <time dateTime={new Date(entry.happenedAt).toISOString()} className="text-xs text-muted-foreground">
@@ -277,10 +332,13 @@ function Entry({
 function Day({
   group,
   now,
+  mayGrow,
   onOpen,
 }: {
   group: DayGroup;
   now: number;
+  /** True for the oldest day that is loaded while older entries are left to load. */
+  mayGrow: boolean;
   onOpen: (creative: CreativeSummary) => void;
 }) {
   const headingId = useId();
@@ -294,7 +352,7 @@ function Day({
       </h3>
       <ol className="divide-y divide-border border-b border-border">
         {group.entries.map((entry) => (
-          <Entry key={entry.id} entry={entry} now={now} onOpen={onOpen} />
+          <Entry key={entry.id} entry={entry} now={now} mayGrow={mayGrow} onOpen={onOpen} />
         ))}
       </ol>
     </section>
@@ -302,6 +360,8 @@ function Day({
 }
 
 interface TimelineProps {
+  /** The competitor the entries are of. The detail of an ad reads the versions of that ad by it. */
+  competitorId: string;
   /** The entries loaded so far, in any order. With a `kind` other than `all`, they are of that kind already. */
   entries: TimelineEntry[];
   /** The time the run of a live ad is counted to, in milliseconds since 1970. */
@@ -319,6 +379,7 @@ interface TimelineProps {
 }
 
 export function Timeline({
+  competitorId,
   entries,
   now,
   kind = 'all',
@@ -334,6 +395,12 @@ export function Timeline({
 
   const grouped = useMemo(() => groupTimeline(entries), [entries]);
   const empty = entries.length === 0;
+  const shown = shownCount(grouped.days) + grouped.baselineCount;
+  // An older page can hold more entries of the oldest day that is loaded, and of no other day.
+  const openDay = useMemo(
+    () => (hasMore && entries.length > 0 ? dayKey(Math.min(...entries.map((entry) => entry.happenedAt))) : null),
+    [hasMore, entries],
+  );
 
   const loadMore =
     hasMore && onLoadMore ? (
@@ -365,7 +432,7 @@ export function Timeline({
             </Select>
           ) : null}
           <span data-slot="timeline-count" className="text-sm text-muted-foreground">
-            {countOf(entries.length, 'entry', 'entries')}
+            {countOf(shown, 'entry', 'entries')}
             {hasMore ? ' loaded' : ''}
           </span>
         </div>
@@ -402,7 +469,7 @@ export function Timeline({
         ) : null}
 
         {grouped.days.map((group) => (
-          <Day key={group.key} group={group} now={now} onOpen={setOpened} />
+          <Day key={group.key} group={group} now={now} mayGrow={group.key === openDay} onOpen={setOpened} />
         ))}
 
         {!empty && grouped.days.length === 0 && grouped.baselineCount > 0 && kind === 'all' ? (
@@ -434,7 +501,7 @@ export function Timeline({
             {baselineOpen ? (
               <div id={baselineId}>
                 {grouped.baseline.map((group) => (
-                  <Day key={group.key} group={group} now={now} onOpen={setOpened} />
+                  <Day key={group.key} group={group} now={now} mayGrow={group.key === openDay} onOpen={setOpened} />
                 ))}
               </div>
             ) : null}
@@ -444,7 +511,12 @@ export function Timeline({
         {!empty && loadMore ? <div className="flex justify-center border-b border-border p-3">{loadMore}</div> : null}
       </div>
 
-      <CreativeDetailDialog creative={opened} now={now} onClose={() => setOpened(null)} />
+      <CreativeDetailDialog
+        competitorId={competitorId}
+        creative={opened}
+        now={now}
+        onClose={() => setOpened(null)}
+      />
     </div>
   );
 }

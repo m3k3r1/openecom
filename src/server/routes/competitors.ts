@@ -2,7 +2,7 @@
 // creatives and the products of each competitor.
 //
 // A route that writes needs a session and works on the workspace of that
-// session only. The five routes that read answer a session with its
+// session only. The eight routes that read answer a session with its
 // workspace's own data, and answer from the sample set in ../sample/data when
 // there is no session, or when the workspace cannot have data of its own yet.
 // So a visitor with no session reads the sample set and nothing else.
@@ -15,7 +15,11 @@ import type {
   CompetitorListResponse,
   CompetitorPreviewResponse,
   CompetitorResponse,
+  CreativeGroupListResponse,
   CreativeListResponse,
+  CreativeSummary,
+  CreativeVersionsResponse,
+  ProductDetailResponse,
   ProductListResponse,
   TimelineResponse,
 } from '../../shared/types';
@@ -30,8 +34,9 @@ import {
   removeCompetitor,
   updateCompetitor,
 } from '../tracker/competitors';
-import { listCreatives } from '../tracker/creatives';
+import { creativeVersions, listCreativeGroups, listCreatives } from '../tracker/creatives';
 import { previewCompetitor } from '../tracker/preview';
+import { getProduct } from '../tracker/product-detail';
 import { listProducts } from '../tracker/products';
 import { listTimeline, parseTimelineCursor, parseTimelineKind, TIMELINE_KINDS } from '../tracker/timeline';
 import { answerProblems, RequestProblem, readBody, userProblem } from './problems';
@@ -187,16 +192,45 @@ export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' 
     return c.json(page satisfies TimelineResponse);
   });
 
-  routes.get('/:id/creatives', (c) => {
+  /** The `state` a list of creatives is asked for: one of the two, or none for both. */
+  function creativeState(c: Context<AppEnv>): CreativeSummary['state'] | undefined {
     const state = c.req.query('state');
     if (state !== undefined && state !== 'live' && state !== 'stopped') {
       throw new RequestProblem({ code: 'INVALID_REQUEST', message: 'state must be live or stopped.' });
     }
+    return state;
+  }
+
+  routes.get('/:id/creatives', (c) => {
+    const state = creativeState(c);
     const id = c.req.param('id');
     const sample = sampleFor(c);
     const creatives = sample ? sample.listCreatives(id, state) : listCreatives(db, currentWorkspaceId(c), id, state);
     if (!creatives) throw noSuchCompetitor();
     return c.json({ creatives } satisfies CreativeListResponse);
+  });
+
+  routes.get('/:id/creatives/groups', (c) => {
+    const state = creativeState(c);
+    const id = c.req.param('id');
+    const sample = sampleFor(c);
+    const listed = sample
+      ? sample.listCreativeGroups(id, state)
+      : listCreativeGroups(db, currentWorkspaceId(c), id, state);
+    if (!listed) throw noSuchCompetitor();
+    return c.json(listed satisfies CreativeGroupListResponse);
+  });
+
+  routes.get('/:id/creatives/:creativeId/versions', (c) => {
+    const id = c.req.param('id');
+    const creativeId = c.req.param('creativeId');
+    const sample = sampleFor(c);
+    const versions = sample
+      ? sample.creativeVersions(id, creativeId)
+      : creativeVersions(db, currentWorkspaceId(c), id, creativeId);
+    // One answer for a creative that is not there and for one of another competitor or workspace.
+    if (!versions) throw new RequestProblem({ code: 'NOT_FOUND', message: 'No such ad.' });
+    return c.json(versions satisfies CreativeVersionsResponse);
   });
 
   routes.get('/:id/products', (c) => {
@@ -205,6 +239,18 @@ export function competitorRoutes({ db, env, vexqo }: Pick<AppDeps, 'db' | 'env' 
     const products = sample ? sample.listProducts(id) : listProducts(db, currentWorkspaceId(c), id);
     if (!products) throw noSuchCompetitor();
     return c.json({ products } satisfies ProductListResponse);
+  });
+
+  routes.get('/:id/products/:productId', (c) => {
+    const id = c.req.param('id');
+    const productId = c.req.param('productId');
+    const sample = sampleFor(c);
+    const product = sample
+      ? sample.getProduct(id, productId)
+      : getProduct(db, currentWorkspaceId(c), id, productId);
+    // One answer for a product that is not there and for one of another competitor or workspace.
+    if (!product) throw new RequestProblem({ code: 'NOT_FOUND', message: 'No such product.' });
+    return c.json({ product } satisfies ProductDetailResponse);
   });
 
   routes.patch('/:id', requireSession, async (c) => {

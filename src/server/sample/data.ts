@@ -1,5 +1,6 @@
 // The sample set is three invented stores with their creatives, their
-// products and about five weeks of timeline. The read routes answer from it
+// products, what each store says about a product, and about five weeks of
+// timeline. The read routes answer from it
 // for a visitor with no session, and for a workspace that cannot have data of
 // its own yet, so a first visit shows a working tracker.
 //
@@ -16,22 +17,31 @@ import { eq } from 'drizzle-orm';
 import type {
   CompetitorDetail,
   CompetitorSummary,
+  CreativeGroupListResponse,
   CreativeLink,
   CreativeMediaItem,
   CreativeSummary,
+  CreativeVersionsResponse,
   PageDetails,
+  PriceObservation,
   ProductChange,
+  ProductDetail,
+  ProductDetails,
   ProductState,
   ProductSummary,
+  ProductVariantDetail,
   TimelineEntry,
   TimelineEventType,
   TimelineResponse,
   TrackedProduct,
   WeekCounts,
 } from '../../shared/types';
+import { versionCountOf } from '../../shared/versions';
 import type { AppDeps } from '../app';
 import { competitor } from '../db/schema';
+import { groupByVersion, VERSION_MEMBERS_CAP, versionGroupOf } from '../tracker/creatives';
 import { classifyDestination } from '../tracker/links';
+import { LINKED_CREATIVES_CAP, PRICE_HISTORY_CAP } from '../tracker/product-detail';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -72,8 +82,19 @@ interface ReadProductSpec {
   currency: string;
   /** The lowest price among the variants. A product whose price changes below has one price. */
   price: string;
+  /** The price of the last variant, for a product whose variants do not all cost the same. */
   highestPrice?: string;
   compareAtPrice?: string;
+  /** What the store files the product under. */
+  type: string;
+  tags: string[];
+  description: string;
+  /** The start of the code of each variant. */
+  sku: string;
+  /** The one option the product comes in, with a variant for each of its values. One variant when there is none. */
+  option?: { name: string; values: string[] };
+  /** The rating a store shows for the product, and how many reviews it is from. Most stores publish none. */
+  rating?: { stars: number; reviews: number };
   /** Oldest first. */
   changes?: ProductChangeSpec[];
   /**
@@ -119,6 +140,11 @@ interface CreativeSpec {
   media?: 'video' | 'missing';
   /** How many creatives the library groups with this one. One when left out. */
   versions?: number;
+  /**
+   * The number of the creative whose group of versions this one is in. A
+   * creative is in a group of its own when it is left out.
+   */
+  versionOf?: number;
   /** The library's name for the format. `VIDEO` for a creative that shows a video and `IMAGE` for any other when left out. */
   format?: 'CAROUSEL' | 'DCO' | 'DPA';
   /** A product of the store, a path on the store's domain, or a whole address. */
@@ -138,6 +164,8 @@ interface StoreSpec {
   /** How many days ago the store was added. Its first load ran that day. */
   watchedDays: number;
   onShopify: boolean;
+  /** True for a store that publishes how many of each variant it has left. Most stores do not. */
+  publishesStock?: true;
   /**
    * The countries the library says each creative of the store reached. It
    * says so for the European Union and the United Kingdom, and gives none
@@ -149,8 +177,9 @@ interface StoreSpec {
   creatives: CreativeSpec[];
 }
 
-// An id of the library has at most 20 digits. The page ids below have 21 and
-// the creative ids 23, so a link built from one leads to no real page.
+// An id of the library has at most 20 digits. The page ids below have 21, the
+// creative ids 23 and the ids of the groups of versions 24, so a link built
+// from one leads to no real page.
 //
 // An Instagram name is made of letters, digits, dots and underscores. Each
 // name below has a hyphen, so no profile of that name can exist and the web
@@ -163,6 +192,14 @@ const driftTent: ReadProductSpec = {
   name: 'Drift 2P Tent',
   currency: 'USD',
   price: '289.00',
+  type: 'Tents',
+  tags: ['tent', 'two person', 'three season', 'freestanding', 'trail week'],
+  description:
+    'A two-person tent for three seasons, with a door and a vestibule on each side. It weighs 1.9 kg with poles ' +
+    'and pegs, packs down to 45 by 15 cm and goes up in about four minutes.\n\nThe fly is ripstop nylon with taped ' +
+    'seams. A footprint comes in the bag.',
+  sku: 'TF-DRIFT2P',
+  option: { name: 'Colour', values: ['Moss', 'Rust'] },
   changes: [{ daysAgo: 9, price: '239.00', compareAtPrice: '289.00' }],
 };
 const screePack: ReadProductSpec = {
@@ -170,6 +207,13 @@ const screePack: ReadProductSpec = {
   name: 'Scree 45L Pack',
   currency: 'USD',
   price: '164.00',
+  type: 'Packs',
+  tags: ['pack', '45 litre', 'multi-day', 'rain cover'],
+  description:
+    'A 45 litre pack for trips of up to five days. It weighs 1.4 kg, fits torsos from 43 to 53 cm and has a rain ' +
+    'cover in its base. The hip belt has two pockets, and the lid comes off to save 90 grams.',
+  sku: 'TF-SCREE45',
+  option: { name: 'Colour', values: ['Granite', 'Slate'] },
   changes: [{ daysAgo: 22, price: '174.00' }],
 };
 const cinderJacket: ReadProductSpec = {
@@ -178,6 +222,13 @@ const cinderJacket: ReadProductSpec = {
   currency: 'USD',
   price: '219.00',
   highestPrice: '239.00',
+  type: 'Jackets',
+  tags: ['jacket', 'down', '800 fill', 'packable'],
+  description:
+    'A down jacket with 800 fill power that weighs 390 grams in size M and packs into its own chest pocket. The ' +
+    'shell sheds light rain, and the hem and the cuffs are elastic.',
+  sku: 'TF-CINDER',
+  option: { name: 'Size', values: ['S', 'M', 'L', 'XL', 'XXL'] },
   changes: [
     { daysAgo: 17, state: 'out_of_stock' },
     { daysAgo: 10, state: 'available' },
@@ -188,6 +239,12 @@ const flintStove: ReadProductSpec = {
   name: 'Flint Stove Kit',
   currency: 'USD',
   price: '74.00',
+  type: 'Stoves',
+  tags: ['stove', 'cook kit', 'gas'],
+  description:
+    'A gas burner, a 900 ml pot and a windscreen that pack into the pot. The burner brings half a litre to a ' +
+    'rolling boil in under three minutes. The gas canister is not included.',
+  sku: 'TF-FLINT',
 };
 const merinoCrew: ReadProductSpec = {
   handle: 'merino-base-crew',
@@ -195,6 +252,13 @@ const merinoCrew: ReadProductSpec = {
   currency: 'USD',
   price: '68.00',
   compareAtPrice: '85.00',
+  type: 'Base layers',
+  tags: ['base layer', 'merino', 'long sleeve'],
+  description:
+    'A long-sleeved base layer of merino wool at 150 grams a square metre. It has flat seams, a dropped back hem ' +
+    'and no label in the neck.',
+  sku: 'TF-MERINO',
+  option: { name: 'Size', values: ['S', 'M', 'L'] },
   // Its one creative was found stopped 27 days ago, so the check of the day before was the last.
   lastReadDaysAgo: 28,
 };
@@ -302,6 +366,7 @@ const tarnfell: StoreSpec = {
       platforms: ['INSTAGRAM'],
       links: [flintStove],
     },
+    // The library counts four versions of the sale's creative. Three of them are stored, each with its own image.
     {
       number: 9,
       started: 9,
@@ -310,6 +375,28 @@ const tarnfell: StoreSpec = {
       description: 'Footprint included',
       callToAction: 'Get offer',
       versions: 4,
+      links: [driftTent],
+    },
+    {
+      number: 13,
+      started: 9,
+      text: 'Trail Week is on. The Drift 2P Tent is $239 until Sunday, down from $289.',
+      title: 'Drift 2P Tent, $50 off',
+      description: 'Footprint included',
+      callToAction: 'Get offer',
+      versions: 4,
+      versionOf: 9,
+      platforms: ['INSTAGRAM'],
+      links: [driftTent],
+    },
+    {
+      number: 14,
+      started: 7,
+      text: 'Trail Week is on. The Drift 2P Tent is $239 until Sunday, down from $289.',
+      title: 'Drift 2P Tent, $50 off',
+      description: 'Footprint included',
+      callToAction: 'Get offer',
+      versionOf: 9,
       links: [driftTent],
     },
     {
@@ -349,6 +436,13 @@ const oatCream: ReadProductSpec = {
   name: 'Oat Barrier Cream 50ml',
   currency: 'GBP',
   price: '24.00',
+  type: 'Moisturisers',
+  tags: ['moisturiser', 'fragrance free', 'dry skin', 'barrier'],
+  description:
+    'A thick cream for dry and reactive skin, with colloidal oat, glycerin and shea butter. It has no fragrance ' +
+    'and no essential oils. Use it morning and night after cleansing.',
+  sku: 'PW-OATCREAM',
+  rating: { stars: 4.7, reviews: 312 },
   changes: [
     { daysAgo: 20, price: '19.00', compareAtPrice: '24.00' },
     { daysAgo: 5, price: '24.00' },
@@ -359,12 +453,26 @@ const kelpCleanser: ReadProductSpec = {
   name: 'Kelp Gel Cleanser 150ml',
   currency: 'GBP',
   price: '18.00',
+  type: 'Cleansers',
+  tags: ['cleanser', 'gel', 'fragrance free'],
+  description:
+    'A gel cleanser with sea kelp and glycerin at pH 5.5. It takes off sunscreen and light make-up and leaves no ' +
+    'tight feeling. One pump is enough for the face and the neck.',
+  sku: 'PW-KELPGEL',
+  rating: { stars: 4.5, reviews: 188 },
 };
 const rosehipOil: ReadProductSpec = {
   handle: 'rosehip-night-oil',
   name: 'Rosehip Night Oil 30ml',
   currency: 'GBP',
   price: '32.00',
+  type: 'Face oils',
+  tags: ['face oil', 'night', 'rosehip'],
+  description:
+    'A cold-pressed rosehip oil with squalane and vitamin E, for the last step at night. Three drops are enough. ' +
+    'The bottle is amber glass with a dropper.',
+  sku: 'PW-ROSEHIP',
+  rating: { stars: 4.6, reviews: 97 },
   unreadable: true,
   lastReadDaysAgo: 1,
 };
@@ -373,6 +481,13 @@ const clayMask: ReadProductSpec = {
   name: 'Clay Reset Mask 75ml',
   currency: 'GBP',
   price: '21.00',
+  type: 'Masks',
+  tags: ['mask', 'clay', 'weekly'],
+  description:
+    'A kaolin clay mask for once a week. It rinses clean after ten minutes and does not dry to a crust. It has no ' +
+    'fragrance.',
+  sku: 'PW-CLAYMASK',
+  rating: { stars: 4.3, reviews: 64 },
   changes: [{ daysAgo: 13, state: 'removed' }],
   // The check that found the page gone read nothing, so the one before it was the last to read the product.
   lastReadDaysAgo: 14,
@@ -383,6 +498,13 @@ const starterTrio: ReadProductSpec = {
   currency: 'GBP',
   price: '49.00',
   compareAtPrice: '62.00',
+  type: 'Sets',
+  tags: ['set', 'travel size', 'gift'],
+  description:
+    'The cleanser, the cream and the night oil in travel sizes, in a card box. It is a routine of three steps ' +
+    'that lasts about four weeks.',
+  sku: 'PW-TRIO',
+  rating: { stars: 4.8, reviews: 421 },
   changes: [{ daysAgo: 3, state: 'out_of_stock' }],
 };
 
@@ -394,6 +516,8 @@ const pellwick: StoreSpec = {
   country: 'GB',
   watchedDays: 34,
   onShopify: true,
+  // Its storefront is one of its own, which shows a rating and how many are left.
+  publishesStock: true,
   reachedCountries: ['GB'],
   page: {
     likes: 126_000,
@@ -649,6 +773,8 @@ interface BuiltStore {
   creatives: CreativeSummary[];
   /** The ones most running creatives lead to first. */
   products: TrackedProduct[];
+  /** Each product as it reads when it is opened, by its id. */
+  opened: Map<string, ProductDetail>;
   /** The newest first. */
   events: TimelineEntry[];
 }
@@ -662,13 +788,62 @@ interface FoundChange {
   change: ProductChange;
 }
 
-/** A product as it is now, with the changes the refreshes found on the way, oldest first. */
-function buildProduct(
-  spec: ProductSpec,
+/** The prices and the availability of a product on one day. */
+interface ProductValuesOn {
+  lowestPrice: string;
+  highestPrice: string;
+  compareAtPrice: string | null;
+  available: boolean;
+  state: ProductState;
+}
+
+/** A product as the checks of the sample refreshes left it. */
+interface BuiltProduct {
+  summary: ProductSummary;
+  /** What the refreshes found changed on the way, oldest first. */
+  changes: FoundChange[];
+  /** The three things the list of products says about it beyond its summary. */
+  listed: Pick<TrackedProduct, 'brand' | 'productType' | 'variantCount'>;
+  details: ProductDetails | null;
+  /**
+   * What the checks found, the newest first, for a product whose first check
+   * ran `firstCheckDaysAgo` days ago. A check ran with every daily refresh
+   * from then on, up to the last one that read the product.
+   */
+  history(firstCheckDaysAgo: number): PriceObservation[];
+  /** When a check last asked for the product, given that same day and whether a creative that leads to it runs. */
+  lastCheckedAt(firstCheckDaysAgo: number | null, hasLiveCreative: boolean): number | null;
+}
+
+/**
+ * The variants of a sample product: one for each value of its option, or one
+ * for a product with none, which Shopify names "Default Title". Every variant
+ * costs the lowest price, and the last one the highest where the two differ.
+ */
+function buildVariants(
+  spec: ReadProductSpec,
   id: string,
-  url: string,
-  clock: Clock,
-): { summary: ProductSummary; changes: FoundChange[] } {
+  now: ProductValuesOn,
+  publishesStock: boolean,
+): ProductVariantDetail[] {
+  const values = spec.option?.values ?? [null];
+  return values.map((value, index): ProductVariantDetail => {
+    const last = index === values.length - 1;
+    return {
+      id: `${id}-variant-${String(index + 1).padStart(2, '0')}`,
+      title: value ?? 'Default Title',
+      sku: value === null ? spec.sku : `${spec.sku}-${value.toUpperCase().replace(/[^A-Z0-9]/g, '')}`,
+      price: last ? now.highestPrice : now.lowestPrice,
+      compareAtPrice: now.compareAtPrice,
+      available: now.available,
+      // Invented numbers, each a little other than the one before it.
+      inventoryQuantity: publishesStock ? (now.available ? 14 + 9 * index : 0) : null,
+    };
+  });
+}
+
+/** A product as it is now, with the changes the refreshes found on the way and what its checks recorded. */
+function buildProduct(spec: ProductSpec, id: string, url: string, store: StoreSpec, clock: Clock): BuiltProduct {
   if ('state' in spec) {
     const summary: ProductSummary = {
       id,
@@ -682,15 +857,28 @@ function buildProduct(
       state: spec.state,
       lastObservedAt: null,
     };
-    return { summary, changes: [] };
+    return {
+      summary,
+      changes: [],
+      listed: { brand: null, productType: null, variantCount: null },
+      details: null,
+      history: () => [],
+      // An address that answered as no Shopify product was asked for once, on the day it was first linked.
+      lastCheckedAt: (firstCheckDaysAgo) =>
+        spec.state === 'unknown' || firstCheckDaysAgo === null ? null : clock.refresh(firstCheckDaysAgo),
+    };
   }
 
   const { currency } = spec;
-  let lowestPrice = spec.price;
-  let highestPrice = spec.highestPrice ?? spec.price;
-  let compareAtPrice = spec.compareAtPrice ?? null;
-  let available = true;
-  let state: ProductState = 'available';
+  let values: ProductValuesOn = {
+    lowestPrice: spec.price,
+    highestPrice: spec.highestPrice ?? spec.price,
+    compareAtPrice: spec.compareAtPrice ?? null,
+    available: true,
+    state: 'available',
+  };
+  // The values the product had from each day on, oldest first. The first ones hold from before it was watched.
+  const steps: { daysAgo: number; values: ProductValuesOn }[] = [{ daysAgo: Number.POSITIVE_INFINITY, values }];
   const changes: FoundChange[] = [];
 
   for (const found of spec.changes ?? []) {
@@ -699,31 +887,93 @@ function buildProduct(
       changes.push({
         at,
         type: 'price_changed',
-        change: { before: { currency, lowestPrice }, after: { currency, lowestPrice: found.price } },
+        change: {
+          before: { currency, lowestPrice: values.lowestPrice },
+          after: { currency, lowestPrice: found.price },
+        },
       });
-      lowestPrice = found.price;
-      highestPrice = found.price;
-      compareAtPrice = found.compareAtPrice ?? null;
+      values = {
+        ...values,
+        lowestPrice: found.price,
+        highestPrice: found.price,
+        compareAtPrice: found.compareAtPrice ?? null,
+      };
     } else {
       const after = { available: found.state === 'available', state: found.state };
-      changes.push({ at, type: 'availability_changed', change: { before: { available, state }, after } });
-      ({ available, state } = after);
+      changes.push({
+        at,
+        type: 'availability_changed',
+        change: { before: { available: values.available, state: values.state }, after },
+      });
+      values = { ...values, ...after };
     }
+    steps.push({ daysAgo: found.daysAgo, values });
   }
 
+  const lastReadDaysAgo = spec.lastReadDaysAgo ?? 0;
   const summary: ProductSummary = {
     id,
     url,
     name: spec.name,
     currency,
-    lowestPrice,
-    highestPrice,
-    compareAtPrice,
-    available,
-    state: spec.unreadable ? 'unreadable' : state,
-    lastObservedAt: clock.refresh(spec.lastReadDaysAgo ?? 0),
+    lowestPrice: values.lowestPrice,
+    highestPrice: values.highestPrice,
+    compareAtPrice: values.compareAtPrice,
+    available: values.available,
+    state: spec.unreadable ? 'unreadable' : values.state,
+    lastObservedAt: clock.refresh(lastReadDaysAgo),
   };
-  return { summary, changes };
+  const variants = buildVariants(spec, id, values, store.publishesStock ?? false);
+
+  /** What a check that read the product on that day found. */
+  const seenOn = (daysAgo: number): PriceObservation => {
+    const on = steps.findLast((step) => step.daysAgo >= daysAgo)?.values ?? values;
+    return {
+      observedAt: clock.refresh(daysAgo),
+      currency,
+      lowestPrice: on.lowestPrice,
+      highestPrice: on.highestPrice,
+      compareAtPrice: on.compareAtPrice,
+      available: on.available,
+      state: on.state,
+    };
+  };
+  // A check that finds no page at the address reads no price, and leaves one entry for it.
+  const removals = steps.filter((step) => step.values.state === 'removed');
+  const lastAskedDaysAgo = Math.min(lastReadDaysAgo, ...removals.map((step) => step.daysAgo));
+
+  return {
+    summary,
+    changes,
+    listed: { brand: store.name, productType: spec.type, variantCount: variants.length },
+    details: {
+      description: spec.description,
+      tags: spec.tags,
+      options: spec.option ? [spec.option] : [],
+      variants,
+      // An image address on a real site could show a real image, so a sample product has none.
+      images: [],
+      rating: spec.rating?.stars ?? null,
+      reviewCount: spec.rating?.reviews ?? null,
+    },
+    history(firstCheckDaysAgo) {
+      const seen: PriceObservation[] = removals.map((step) => ({
+        observedAt: clock.refresh(step.daysAgo),
+        currency: null,
+        lowestPrice: null,
+        highestPrice: null,
+        compareAtPrice: null,
+        available: false,
+        state: 'removed',
+      }));
+      for (let daysAgo = lastReadDaysAgo; daysAgo <= Math.max(firstCheckDaysAgo, lastReadDaysAgo); daysAgo++) {
+        seen.push(seenOn(daysAgo));
+      }
+      return seen.sort((a, b) => b.observedAt - a.observedAt);
+    },
+    // A product is asked for at every refresh while a creative that leads to it runs.
+    lastCheckedAt: (_firstCheckDaysAgo, hasLiveCreative) => clock.refresh(hasLiveCreative ? 0 : lastAskedDaysAgo),
+  };
 }
 
 // The same numbers as the reader of real competitors works with.
@@ -754,9 +1004,20 @@ function buildStore(spec: StoreSpec, clock: Clock, now: number): BuiltStore {
   const products = new Map(
     spec.products.map((one) => [
       one,
-      buildProduct(one, `${id}-product-${one.handle}`, `https://${spec.domain}/products/${one.handle}`, clock),
+      buildProduct(one, `${id}-product-${one.handle}`, `https://${spec.domain}/products/${one.handle}`, spec, clock),
     ]),
   );
+  // The day of the first check of each product: the day a creative that leads to it was first seen running.
+  const firstCheckDaysAgo = new Map<ProductSpec, number>();
+  for (const one of spec.creatives) {
+    // A creative that ended before the store was watched adds no product to check.
+    if (one.ended !== undefined) continue;
+    for (const link of one.links) {
+      if (typeof link === 'string') continue;
+      const seenDaysAgo = Math.min(one.started, spec.watchedDays);
+      firstCheckDaysAgo.set(link, Math.max(firstCheckDaysAgo.get(link) ?? 0, seenDaysAgo));
+    }
+  }
 
   const creatives = spec.creatives.map((one): CreativeSummary => {
     const number = String(one.number).padStart(2, '0');
@@ -810,6 +1071,7 @@ function buildStore(spec: StoreSpec, clock: Clock, now: number): BuiltStore {
       callToAction: one.callToAction ?? 'Shop now',
       platforms: one.platforms ?? ['FACEBOOK', 'INSTAGRAM'],
       versionCount: one.versions ?? 1,
+      versionGroupId: `${spec.pageId}7${String(one.versionOf ?? one.number).padStart(2, '0')}`,
       format: one.format ?? (one.media === 'video' ? 'VIDEO' : 'IMAGE'),
       reachedCountries: spec.reachedCountries,
       isBaseline,
@@ -846,11 +1108,29 @@ function buildStore(spec: StoreSpec, clock: Clock, now: number): BuiltStore {
     creative.links.some((link) => link.product === product);
 
   const tracked: TrackedProduct[] = [];
-  for (const { summary, changes } of products.values()) {
+  const opened = new Map<string, ProductDetail>();
+  for (const [productSpec, built] of products) {
+    const { summary, changes } = built;
     const linkedCreatives = creatives.filter((creative) => leadsTo(creative, summary));
-    tracked.push({
-      ...summary,
-      liveCreatives: linkedCreatives.filter((creative) => creative.state === 'live').length,
+    const live = linkedCreatives.filter((creative) => creative.state === 'live');
+    const stopped = linkedCreatives.filter((creative) => creative.state === 'stopped');
+    const listed: TrackedProduct = { ...summary, liveCreatives: live.length, ...built.listed };
+    tracked.push(listed);
+
+    const firstCheck = firstCheckDaysAgo.get(productSpec) ?? null;
+    const history = firstCheck === null ? [] : built.history(firstCheck);
+    opened.set(summary.id, {
+      ...listed,
+      lastCheckedAt: built.lastCheckedAt(firstCheck, live.length > 0),
+      details: built.details,
+      priceHistory: history.slice(0, PRICE_HISTORY_CAP),
+      priceHistoryTotal: history.length,
+      linkedCreatives: {
+        live: live.slice(0, LINKED_CREATIVES_CAP),
+        liveTotal: live.length,
+        stopped: stopped.slice(0, LINKED_CREATIVES_CAP),
+        stoppedTotal: stopped.length,
+      },
     });
     for (const { at, type, change } of changes) {
       drafts.push({
@@ -912,7 +1192,7 @@ function buildStore(spec: StoreSpec, clock: Clock, now: number): BuiltStore {
     pageDetails: { ...spec.page, readAt: lastRefresh },
   };
 
-  return { summary, detail, creatives, products: tracked, events };
+  return { summary, detail, creatives, products: tracked, opened, events };
 }
 
 /**
@@ -927,7 +1207,13 @@ export interface SampleData {
   /** The whole timeline on one page, the newest entries first. With a `kind`, only its entries of that type. */
   listTimeline(id: string, kind?: TimelineEventType): TimelineResponse | null;
   listCreatives(id: string, state?: CreativeSummary['state']): CreativeSummary[] | null;
+  /** The creatives with the versions of a creative put together, by the rule of the reader of real creatives. */
+  listCreativeGroups(id: string, state?: CreativeSummary['state']): CreativeGroupListResponse | null;
+  /** The group of one creative of a sample competitor. Null also for a creative of another sample competitor. */
+  creativeVersions(id: string, creativeId: string): CreativeVersionsResponse | null;
   listProducts(id: string): TrackedProduct[] | null;
+  /** One product of a sample competitor. Null also for a product of another sample competitor. */
+  getProduct(id: string, productId: string): ProductDetail | null;
 }
 
 /**
@@ -956,7 +1242,30 @@ export function sampleData(now: number): SampleData {
       if (!creatives) return null;
       return state === undefined ? creatives : creatives.filter((creative) => creative.state === state);
     },
+    listCreativeGroups(id, state) {
+      const creatives = stores.get(id)?.creatives;
+      if (!creatives) return null;
+      const { groups, creativesTotal } = groupByVersion(creatives, state);
+      return {
+        groups: groups.map(({ lead, members }) => ({
+          lead,
+          storedMembers: members.length,
+          versionCount: versionCountOf(members),
+        })),
+        creativesTotal,
+      };
+    },
+    creativeVersions(id, creativeId) {
+      const members = versionGroupOf(stores.get(id)?.creatives ?? [], creativeId);
+      if (!members) return null;
+      return {
+        members: members.slice(0, VERSION_MEMBERS_CAP),
+        storedMembers: members.length,
+        versionCount: versionCountOf(members),
+      };
+    },
     listProducts: (id) => stores.get(id)?.products ?? null,
+    getProduct: (id, productId) => stores.get(id)?.opened.get(productId) ?? null,
   };
 }
 

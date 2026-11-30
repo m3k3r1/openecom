@@ -49,6 +49,8 @@ Each change has a `type`.
 - "creative_started" and "creative_stopped" are about an ad, in `creative`.
 - "price_changed" and "availability_changed" are about a product, in `product`, with the values before and after in `change`.
 
+Meta's library lists the versions of one ad as ads of their own, so each version is a change of its own. The ads with the same `creative.versionGroupId` are versions of one ad. Report such changes of one day as one ad with its number of versions, and not as that many new or stopped ads. An ad with no `versionGroupId` stands for itself.
+
 A change with `isBaseline` true was found by the first load of its competitor. The ad ran before the tracker started to watch, so it is not news. Keep these changes out of the counts. You may sum them up in one line, such as how many ads already ran when tracking began.
 
 ### 5. Pair price changes with ad starts

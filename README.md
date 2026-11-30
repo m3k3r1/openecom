@@ -11,8 +11,10 @@ The picture shows the built-in sample data. The three stores are invented.
 - You add a competitor by its store address, its Facebook page, or both. From one of the two, the app proposes the other where it can find it, and you confirm it.
 - It reads each competitor's Meta ads on a schedule, once a day unless you change it, and keeps a dated timeline of the ads that started and stopped. A stopped ad stays viewable with its image or video and its text.
 - For each ad it shows the format, how many versions of the ad run and the countries it was shown in where the Ad Library says so, with a link to the ad in the Ad Library.
+- The Ad Library lists the versions of one ad as ads of their own. The app shows them as one card with their count, as one timeline entry for the versions that started or stopped on one day, and lists each version in the ad's detail, where you switch between them.
 - For each competitor it shows what the Ad Library says about the advertiser's page: its likes, its Instagram account and followers, whether it is verified, its category, its confirmed owner, when it was created and which countries it is managed from.
 - For an ad that links to a product on a Shopify store, it tracks the product's price and availability. Each change goes on the same timeline, next to the ads. A product link to the store's internal Shopify address, which ends in `.myshopify.com`, counts as a product of the store.
+- A product opens from the list of products. Its view shows the ads that lead to it, running and stopped, its price history, and what the store's Shopify data says about it: its brand, type, options, variants with their SKU, price and availability, tags, images and description. A rating and a quantity in stock show for the stores that publish them.
 - It sends a digest of what changed, daily or weekly, by email or to Slack.
 - A keyword search finds the advertisers behind matching ads and lists each one's longest-running ads first. You add one to the watchlist from the results.
 - An MCP endpoint and an agent skill let an AI agent read the history and write a review of it.

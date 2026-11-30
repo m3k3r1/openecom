@@ -1,0 +1,1 @@
+ALTER TABLE `creative` ADD `version_group_id` text;

@@ -4,6 +4,11 @@
 // A product is checked while a running creative links to it. After that it
 // keeps its history and what the last check found.
 //
+// A check that reads a product also keeps what the store's Shopify data says
+// about it: its brand, its type, its tags, its options, its variants, its
+// images and its description. It comes with the same answer as the price, so
+// it costs no request. Every read replaces all of it.
+//
 // A check compares what it read with the last observation in the same
 // currency, and only a difference becomes an event. A store that sells in
 // several currencies can answer in another one from one day to the next, and
@@ -26,6 +31,23 @@ import type { StageContext } from './refresh';
 type CompetitorRow = typeof competitor.$inferSelect;
 type ProductRow = typeof product.$inferSelect;
 
+// The most that is kept of what a store says about one product. A store can
+// list any number of variants, tags and images and write a description of any
+// length, and one product must not hold megabytes. Shopify itself publishes
+// at most 250 variants of a product.
+const MAX_VARIANTS = 250;
+const MAX_IMAGES = 12;
+const MAX_TAGS = 100;
+const MAX_OPTIONS = 5;
+const MAX_OPTION_VALUES = 100;
+const MAX_DESCRIPTION_CHARACTERS = 4000;
+/** The longest brand, type, tag, name or value of an option, and title or code of a variant. */
+const MAX_NAME_CHARACTERS = 200;
+/** A price is a decimal number in text. A longer text is no price. */
+const MAX_PRICE_CHARACTERS = 40;
+const MAX_ADDRESS_CHARACTERS = 2048;
+
+
 // A store counts as not on Shopify once this many of its product addresses
 // answered as no Shopify product, while none of its products was ever read.
 const ADDRESSES_THAT_MARK_A_STORE = 3;
@@ -41,6 +63,69 @@ function decimal(text: string): string {
   if (!parts) return text;
   const whole = parts[1] ?? '';
   return parts[2] ? `${whole}.${parts[2]}` : whole;
+}
+
+/** A text cut at `max` characters. One that was cut ends in "…", so a reader can tell. */
+function cut(text: string, max: number): string {
+  if (text.length <= max) return text;
+  // A cut between the two halves of one character would leave half a character.
+  const kept = text.slice(0, max - 1).replace(/[\ud800-\udbff]$/, '');
+  return `${kept}…`;
+}
+
+function cutOrNull(text: string | null, max: number): string | null {
+  return text === null ? null : cut(text, max);
+}
+
+/** A price as it came, or null for a text too long to be one. A cut price would be another price. */
+function price(text: string | null): string | null {
+  return text !== null && text.length <= MAX_PRICE_CHARACTERS ? text : null;
+}
+
+/**
+ * The address of an image as the app keeps it: an http or https address. A
+ * store often writes one with no scheme, as `//cdn.example/file.jpg`, which
+ * stands for https on a store's own pages. Null for anything else, and for an
+ * address too long to be kept whole.
+ */
+function imageAddress(written: string): string | null {
+  const address = written.startsWith('//') ? `https:${written}` : written;
+  if (address.length > MAX_ADDRESS_CHARACTERS) return null;
+  try {
+    const { protocol, href } = new URL(address);
+    return protocol === 'https:' || protocol === 'http:' ? href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What a read keeps of what the store says about the product, cut to what one product may hold. */
+function detailsOf(found: ShopifyProduct) {
+  const images = [...new Set(found.images.flatMap((address) => imageAddress(address) ?? []))];
+  return {
+    brand: cutOrNull(found.brand, MAX_NAME_CHARACTERS),
+    productType: cutOrNull(found.productType, MAX_NAME_CHARACTERS),
+    description: cutOrNull(found.description, MAX_DESCRIPTION_CHARACTERS),
+    tags: found.tags.slice(0, MAX_TAGS).map((tag) => cut(tag, MAX_NAME_CHARACTERS)),
+    options: found.options.slice(0, MAX_OPTIONS).map((option) => ({
+      name: cut(option.name, MAX_NAME_CHARACTERS),
+      values: option.values.slice(0, MAX_OPTION_VALUES).map((value) => cut(value, MAX_NAME_CHARACTERS)),
+    })),
+    variants: found.variants.slice(0, MAX_VARIANTS).map((variant) => ({
+      id: cut(variant.id, MAX_NAME_CHARACTERS),
+      title: cutOrNull(variant.title, MAX_NAME_CHARACTERS),
+      sku: cutOrNull(variant.sku, MAX_NAME_CHARACTERS),
+      price: price(variant.price),
+      compareAtPrice: price(variant.compareAtPrice),
+      available: variant.available,
+      inventoryQuantity: variant.inventoryQuantity,
+    })),
+    // The number the store listed, which the list above may hold fewer of.
+    variantCount: found.variants.length,
+    imageUrls: images.slice(0, MAX_IMAGES),
+    rating: found.rating,
+    reviewCount: found.reviewCount,
+  } satisfies Partial<typeof product.$inferInsert>;
 }
 
 /**
@@ -168,9 +253,10 @@ function eventOf(checked: ProductRow, at: Sighting) {
 
 /**
  * Stores a check that read the product: an observation, the product's current
- * values, and an event for a lowest price or an availability that differs
- * from the last observation in the same currency. The compare-at price is
- * stored and raises no event.
+ * values with what the store says about it, and an event for a lowest price
+ * or an availability that differs from the last observation in the same
+ * currency. The compare-at price is stored and raises no event, and neither
+ * does anything else the store says about the product.
  */
 function storeRead(tx: Database, checked: ProductRow, found: ShopifyProduct, at: Sighting): void {
   const seen = {
@@ -212,7 +298,7 @@ function storeRead(tx: Database, checked: ProductRow, found: ShopifyProduct, at:
     .values({ productId: checked.id, observedAt: at.now, ...seen })
     .run();
   tx.update(product)
-    .set({ ...seen, title: found.name, lastCheckedAt: at.now, lastObservedAt: at.now })
+    .set({ ...seen, ...detailsOf(found), title: found.name, lastCheckedAt: at.now, lastObservedAt: at.now })
     .where(eq(product.id, checked.id))
     .run();
 }
@@ -317,8 +403,22 @@ export async function checkProducts(context: StageContext): Promise<void> {
   }
 }
 
+/** The columns a product summary is made of. A read that needs no more leaves the rest of the row in the database. */
+export const productSummaryColumns = {
+  id: product.id,
+  url: product.url,
+  title: product.title,
+  currency: product.currency,
+  lowestPrice: product.lowestPrice,
+  highestPrice: product.highestPrice,
+  compareAtPrice: product.compareAtPrice,
+  available: product.available,
+  state: product.state,
+  lastObservedAt: product.lastObservedAt,
+};
+
 /** Turns a stored product into the shape the web app receives. */
-export function productSummary(row: ProductRow): ProductSummary {
+export function productSummary(row: Pick<ProductRow, keyof typeof productSummaryColumns>): ProductSummary {
   return {
     id: row.id,
     url: row.url,
@@ -333,6 +433,17 @@ export function productSummary(row: ProductRow): ProductSummary {
   };
 }
 
+/** How many running creatives lead to a product, in a read that joins the product to its links and their creatives. */
+const liveCreativeCount = sql<number>`count(distinct case when ${creative.state} <> 'stopped' then ${creative.id} end)`;
+
+/** The columns a product on the list is made of, beside that count. */
+const trackedProductColumns = {
+  ...productSummaryColumns,
+  brand: product.brand,
+  productType: product.productType,
+  variantCount: product.variantCount,
+};
+
 /**
  * The products of one competitor of a workspace with their current values,
  * the ones that most running creatives lead to first. A product stays on the
@@ -342,15 +453,20 @@ export function productSummary(row: ProductRow): ProductSummary {
 export function listProducts(db: Database, workspaceId: string, competitorId: string): TrackedProduct[] | null {
   if (!ownsCompetitor(db, workspaceId, competitorId)) return null;
 
-  const liveCreatives = sql<number>`count(distinct case when ${creative.state} <> 'stopped' then ${creative.id} end)`;
   return db
-    .select({ row: product, liveCreatives })
+    .select({ row: trackedProductColumns, liveCreatives: liveCreativeCount })
     .from(product)
     .leftJoin(creativeLink, eq(creativeLink.productId, product.id))
     .leftJoin(creative, eq(creative.id, creativeLink.creativeId))
     .where(and(eq(product.workspaceId, workspaceId), eq(product.competitorId, competitorId)))
     .groupBy(product.id)
-    .orderBy(desc(liveCreatives), asc(product.url))
+    .orderBy(desc(liveCreativeCount), asc(product.url))
     .all()
-    .map(({ row, liveCreatives: count }) => ({ ...productSummary(row), liveCreatives: count }));
+    .map(({ row, liveCreatives }) => ({
+      ...productSummary(row),
+      liveCreatives,
+      brand: row.brand,
+      productType: row.productType,
+      variantCount: row.variantCount,
+    }));
 }

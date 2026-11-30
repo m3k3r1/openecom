@@ -49,6 +49,13 @@ export interface RawCreativeSpec {
   linkUrl?: string;
   /** How many creatives the library groups with this one. 1 when left out, and `null` for a library that does not say. */
   versions?: number | null;
+  /**
+   * The id of the group the library puts the creative in with its versions.
+   * The creatives of one group are separate records that share it. A group
+   * of its own when left out, and `null` for a creative the library gives no
+   * group, as it does for a few.
+   */
+  groupId?: string | null;
   /** The library's name for the format, such as `VIDEO` or `DCO`. `IMAGE` when left out. */
   format?: string;
   /** The codes of the countries the library says the creative reached. None when left out. */
@@ -80,6 +87,7 @@ export function rawCreative(spec: RawCreativeSpec): RawRecord {
     end_date: end,
     end_date_formatted: formatted(end),
     collation_count: spec.versions === undefined ? 1 : spec.versions,
+    collation_id: spec.groupId === undefined ? `101${spec.id}` : spec.groupId,
     publisher_platform: ['FACEBOOK', 'INSTAGRAM'],
     targeted_or_reached_countries: spec.countries ?? [],
     snapshot: {
@@ -234,7 +242,20 @@ export interface RawVariantSpec {
   price: string;
   compareAtPrice?: string | null;
   available?: boolean;
+  /** The stock-keeping code. `SKU-<id>` when left out. */
+  sku?: string;
+  /** How many the store says it has left. Only a product in the `custom` shape carries it. */
+  inventoryQuantity?: number;
 }
+
+/**
+ * The two shapes the API answers a product in. `standard` is the one of an
+ * ordinary Shopify storefront. `custom` is the one of a store with a
+ * storefront of its own: its variants carry other keys, with an inventory
+ * quantity among them, the product carries a rating, and it has no tags and
+ * no options.
+ */
+export type RawProductShape = 'standard' | 'custom';
 
 export interface RawProductSpec {
   /** The product's address, as `https://<store>/products/<handle>`. */
@@ -242,6 +263,23 @@ export interface RawProductSpec {
   name?: string;
   currency?: string | null;
   variants: RawVariantSpec[];
+  /** `standard` when left out. */
+  shape?: RawProductShape;
+  /** The store's name when left out. */
+  brand?: string;
+  /** What the store files the product under. None when left out. */
+  type?: string;
+  /** None when left out. The API gives it as the store wrote it, which can be markup. */
+  description?: string;
+  /** None when left out. A product in the `custom` shape has none. */
+  tags?: string[];
+  /** None when left out. A product in the `custom` shape has none. */
+  options?: { name: string; values: string[] }[];
+  /** The addresses of the product's images. None when left out. */
+  images?: string[];
+  /** Only a product in the `custom` shape carries a rating and a review count. */
+  rating?: number;
+  reviewCount?: number;
 }
 
 function lowest(values: (string | null | undefined)[]): string | null {
@@ -259,44 +297,127 @@ function highest(values: string[]): string | null {
   );
 }
 
+/** One variant with the keys an ordinary Shopify storefront gives it. */
+function standardVariant(variant: RawVariantSpec, productName: string): RawRecord {
+  const title = variant.title ?? 'Default Title';
+  return {
+    id: variant.id,
+    title,
+    option1: title,
+    option2: null,
+    option3: null,
+    sku: variant.sku ?? `SKU-${variant.id}`,
+    requires_shipping: true,
+    taxable: true,
+    featured_image: null,
+    available: variant.available ?? true,
+    name: `${productName} - ${title}`,
+    public_title: title,
+    options: [title],
+    price: variant.price,
+    weight: 500,
+    compare_at_price: variant.compareAtPrice ?? null,
+    inventory_management: 'shopify',
+    barcode: `00${variant.id}`,
+    quantity_rule: { min: 1, max: null, increment: 1 },
+    quantity_price_breaks: [],
+    requires_selling_plan: false,
+    selling_plan_allocations: [],
+  };
+}
+
+/** One variant with the keys a store with a storefront of its own gives it. */
+function customVariant(variant: RawVariantSpec): RawRecord {
+  const title = variant.title ?? 'One size';
+  const available = variant.available ?? true;
+  return {
+    id: variant.id,
+    inStock: available,
+    inventoryQuantity: variant.inventoryQuantity ?? (available ? 5 : 0),
+    price: variant.price,
+    size: title,
+    sku: variant.sku ?? `SKU-${variant.id}`,
+    barcode: `00${variant.id}`,
+    title,
+    available,
+    compare_at_price: variant.compareAtPrice ?? null,
+  };
+}
+
+/** The images of a product as the list of media that goes with them, in the keys of its shape. */
+function mediaOf(images: string[], shape: RawProductShape): RawRecord[] {
+  return images.map((src, index) =>
+    shape === 'custom'
+      ? { src, id: `gid-example-media-${index + 1}`, url: src, altText: null, width: 1600, height: 1600 }
+      : {
+          alt: null,
+          id: 31000000000101 + index,
+          position: index + 1,
+          preview_image: { aspect_ratio: 1, height: 1600, width: 1600, src },
+          aspect_ratio: 1,
+          height: 1600,
+          media_type: 'image',
+          src,
+          width: 1600,
+        },
+  );
+}
+
 /**
- * Builds one product in the shape the API returns, from the fixture product.
- * The product's own prices and availability follow from its variants, the way
- * a Shopify store reports them: the lowest price, and available when any
- * variant is.
+ * Builds one product in the shape the API returns, with the store of the
+ * fixture product. The product's own prices and availability follow from its
+ * variants, the way a Shopify store reports them: the lowest price, and
+ * available when any variant is. Every value is invented.
  */
 export function rawProduct(spec: RawProductSpec): RawRecord {
   const base = copy(fixture('product').product) as RawRecord;
+  const store = base.store as RawRecord;
   const address = new URL(spec.url);
   const handle = address.pathname.split('/products/')[1]?.replace(/\/$/, '') ?? '';
   const name = spec.name ?? `Product ${handle}`;
+  const shape = spec.shape ?? 'standard';
+  const custom = shape === 'custom';
 
-  const variants = spec.variants.map((variant) => ({
-    id: variant.id,
-    title: variant.title ?? 'Default Title',
-    sku: `SKU-${variant.id}`,
-    available: variant.available ?? true,
-    name: `${name} - ${variant.title ?? 'Default Title'}`,
-    price: variant.price,
-    compare_at_price: variant.compareAtPrice ?? null,
-  }));
-  const prices = variants.map((variant) => variant.price);
+  const variants = spec.variants.map((variant) => (custom ? customVariant(variant) : standardVariant(variant, name)));
+  const prices = spec.variants.map((variant) => variant.price);
+  const images = spec.images ?? [];
+  const page = `${address.origin}/products/${handle}`;
 
   return {
-    ...base,
-    url: `${address.origin}/products/${handle}`,
+    url: page,
+    id: base.id,
     handle,
     name,
+    brand: spec.brand ?? store.name,
+    description: spec.description ?? null,
+    type: spec.type ?? null,
+    tags: custom ? [] : (spec.tags ?? []),
+    options: custom ? [] : (spec.options ?? []).map((option, index) => ({ ...option, position: index + 1 })),
     price: lowest(prices),
     price_min: lowest(prices),
     price_max: highest(prices),
-    compare_at_price: lowest(variants.map((variant) => variant.compare_at_price)),
+    compare_at_price: lowest(spec.variants.map((variant) => variant.compareAtPrice)),
     currency: spec.currency === undefined ? 'USD' : spec.currency,
-    available: variants.some((variant) => variant.available),
+    available: spec.variants.some((variant) => variant.available ?? true),
+    images,
+    media: mediaOf(images, shape),
     variants,
-    store: { ...(base.store as RawRecord), domain: address.hostname.replace(/^www\./, '') },
-    raw_product: { handle, title: name },
-    source: { urls: [`${address.origin}/products/${handle}`], observed_at: '2026-11-28T09:00:00+00:00' },
+    selected_variant_id: null,
+    variants_complete: custom ? null : true,
+    selected_variant_found: true,
+    store: { ...store, domain: address.hostname.replace(/^www\./, '') },
+    platform: 'shopify',
+    ...(custom
+      ? {
+          colour: 'Slate',
+          locale: 'en-GB',
+          extraction: 'storefront',
+          rating: spec.rating ?? 4.5,
+          review_count: spec.reviewCount ?? 12,
+          mpn: null,
+        }
+      : {}),
+    source: { urls: [page], observed_at: '2026-11-28T09:00:00+00:00' },
   };
 }
 

@@ -150,6 +150,18 @@ export function AvailabilityBadge({ state }: { state: ProductState }) {
   return shown ? <Badge variant={shown.variant}>{shown.label}</Badge> : null;
 }
 
+/** What the last check of a product found, in words, for every state a product can be in. */
+export function productStateWords(state: ProductState): string {
+  if (state === 'unknown') return 'Not checked yet';
+  if (state === 'not_shopify') return 'Not a Shopify product';
+  return AVAILABILITY[state]?.label ?? 'Not known';
+}
+
+/** The state of a product as a badge that always says something, also for a product no check has read. */
+export function ProductStateBadge({ state }: { state: ProductState }) {
+  return <Badge variant={AVAILABILITY[state]?.variant ?? 'outline'}>{productStateWords(state)}</Badge>;
+}
+
 export function Price({ amount, currency, className }: { amount: string; currency: string | null; className?: string }) {
   return <span className={cn('font-mono text-xs tabular-nums', className)}>{formatPrice(amount, currency)}</span>;
 }
@@ -236,14 +248,21 @@ export function CreativeStateBadge({ creative }: { creative: Pick<CreativeSummar
 
 export function CreativeCard({
   creative,
+  versions,
   now,
   onOpen,
 }: {
   creative: CreativeSummary;
+  /**
+   * How many versions the card stands for, when it stands for a group of
+   * them. Without it the card says what the library reports for the ad.
+   */
+  versions?: number;
   now: number;
   onOpen: (creative: CreativeSummary) => void;
 }) {
   const name = creativeName(creative);
+  const versionCount = versions ?? creative.versionCount;
   return (
     <article
       data-slot="creative-card"
@@ -269,8 +288,8 @@ export function CreativeCard({
         {creative.text ? <p className="line-clamp-3 text-muted-foreground">{creative.text}</p> : null}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <p className="text-xs text-muted-foreground">{runSummary(creative, now)}</p>
-          {creative.versionCount !== null && creative.versionCount > 1 ? (
-            <Badge variant="outline">{countOf(creative.versionCount, 'version')}</Badge>
+          {versionCount !== null && versionCount > 1 ? (
+            <Badge variant="outline">{countOf(versionCount, 'version')}</Badge>
           ) : null}
         </div>
         <CreativeLinks creative={creative} className="mt-auto border-t border-border pt-2" />

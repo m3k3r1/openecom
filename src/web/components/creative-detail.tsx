@@ -1,12 +1,19 @@
 // The detail view of one ad, in a dialog: its files at full size, all of its
 // text, its dates and where it leads. A stopped ad opens here too, so what it
 // showed and said stays readable after it is gone from the library.
+//
+// Meta's library counts some ads as versions of one ad, and each version is
+// an ad of its own with its own id, dates and files. The detail lists the
+// stored versions of the ad it shows, and picking one shows that one in the
+// same dialog.
 
+import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
-import type { ReactNode } from 'react';
-import type { CreativeSummary } from '../../shared/types';
+import { type ReactNode, useId, useState } from 'react';
+import type { CreativeSummary, CreativeVersionsResponse } from '../../shared/types';
 import { countryName } from '../lib/countries';
 import {
+  countOf,
   creativeFormatName,
   formatDate,
   formatDateTime,
@@ -15,6 +22,7 @@ import {
   libraryAddress,
   sentenceCase,
 } from '../lib/format';
+import { creativeVersionsQuery } from '../lib/queries';
 import { CreativeLinks, CreativeMedia, CreativeStateBadge, creativeName } from './creative-card';
 import { Badge } from './ui/badge';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
@@ -147,12 +155,159 @@ function Details({ creative, now }: { creative: CreativeSummary; now: number }) 
   );
 }
 
-/** Shows the creative in a dialog while one is given, and nothing while it is null. */
+/** One version in the list: its image or still, its format, when it started, whether it runs and its library id. */
+function VersionRow({
+  version,
+  current,
+  onPick,
+}: {
+  version: CreativeSummary;
+  current: boolean;
+  onPick: (version: CreativeSummary) => void;
+}) {
+  const facts = [
+    version.format ? creativeFormatName(version.format) : null,
+    version.startedAt === null ? 'Start date not known' : `Started ${formatDate(version.startedAt)}`,
+  ].filter((fact) => fact !== null);
+  return (
+    <li>
+      <button
+        type="button"
+        aria-current={current ? 'true' : undefined}
+        onClick={() => onPick(version)}
+        className="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-border p-2 text-left outline-none transition-colors hover:bg-foreground/[0.03] focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=true]:border-ring aria-[current=true]:bg-foreground/5"
+      >
+        <CreativeMedia
+          item={version.media[0]}
+          alt={`Ad image: ${creativeName(version)}`}
+          className="size-12 shrink-0 rounded-md border border-border"
+        />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-sm">{facts.join(' · ')}</span>
+          <span className="font-mono text-xs break-all text-muted-foreground">{version.libraryId}</span>
+        </span>
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          <CreativeStateBadge creative={version} />
+          {current ? <span className="text-xs text-muted-foreground">Shown above</span> : null}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/**
+ * The versions of the ad: the stored ads of its group, in the order they
+ * started, with what the library reports beyond them. Nothing for an ad that
+ * is alone in its group and reported as one.
+ */
+function Versions({
+  group,
+  shownId,
+  onPick,
+}: {
+  group: CreativeVersionsResponse;
+  /** The id of the version the detail shows now. */
+  shownId: string;
+  onPick: (version: CreativeSummary) => void;
+}) {
+  const titleId = useId();
+  const { members, storedMembers, versionCount } = group;
+  if (storedMembers <= 1 && versionCount <= 1) return null;
+
+  const unstored = versionCount - storedMembers;
+  return (
+    <section
+      data-slot="creative-versions"
+      aria-labelledby={titleId}
+      className="flex flex-col gap-2 border-t border-border pt-3"
+    >
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <h3 id={titleId} className="text-sm font-medium">
+          Versions
+        </h3>
+        {storedMembers > 1 ? (
+          <span className="text-xs text-muted-foreground">
+            {countOf(storedMembers, 'ad')} that the Ad Library counts as versions of one ad
+          </span>
+        ) : null}
+      </div>
+      {storedMembers <= 1 ? (
+        <p className="text-sm text-muted-foreground">
+          The Ad Library reports {countOf(versionCount, 'version')} of this ad. Only this one is stored here.
+        </p>
+      ) : (
+        <>
+          <ul className="grid gap-1.5 sm:grid-cols-2">
+            {members.map((version) => (
+              <VersionRow key={version.id} version={version} current={version.id === shownId} onPick={onPick} />
+            ))}
+          </ul>
+          {storedMembers > members.length ? (
+            <p className="text-xs text-muted-foreground">
+              The first {formatNumber(members.length)} of {formatNumber(storedMembers)} stored versions are shown.
+            </p>
+          ) : null}
+          {unstored > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              The Ad Library reports {countOf(unstored, 'more version')} {unstored === 1 ? 'that is' : 'that are'} not
+              stored here.
+            </p>
+          ) : null}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The versions of an ad that has a group, read from the server for the ad the detail was opened with. */
+function StoredVersions({
+  competitorId,
+  openedId,
+  shownId,
+  onPick,
+}: {
+  competitorId: string;
+  openedId: string;
+  shownId: string;
+  onPick: (version: CreativeSummary) => void;
+}) {
+  // The group is the same for every member, so picking another version reads nothing again.
+  const versions = useQuery(creativeVersionsQuery(competitorId, openedId));
+  return versions.data ? <Versions group={versions.data} shownId={shownId} onPick={onPick} /> : null;
+}
+
+/** The detail of the ad it was opened with, or of the version of it that was picked since. */
+function Opened({ competitorId, creative, now }: { competitorId: string; creative: CreativeSummary; now: number }) {
+  const [picked, setPicked] = useState<CreativeSummary | null>(null);
+  const shown = picked ?? creative;
+  return (
+    <>
+      <Details creative={shown} now={now} />
+      {creative.versionGroupId === null ? (
+        // An ad with no group is alone in it, so there is nothing to read.
+        <Versions
+          group={{ members: [creative], storedMembers: 1, versionCount: creative.versionCount ?? 1 }}
+          shownId={shown.id}
+          onPick={setPicked}
+        />
+      ) : (
+        <StoredVersions competitorId={competitorId} openedId={creative.id} shownId={shown.id} onPick={setPicked} />
+      )}
+    </>
+  );
+}
+
+/**
+ * Shows the creative in a dialog while one is given, and nothing while it is
+ * null. `competitorId` is the competitor the creative is of.
+ */
 export function CreativeDetailDialog({
+  competitorId,
   creative,
   now,
   onClose,
 }: {
+  competitorId: string;
   creative: CreativeSummary | null;
   now: number;
   onClose: () => void;
@@ -161,7 +316,8 @@ export function CreativeDetailDialog({
     <Dialog open={creative !== null} onOpenChange={(open) => !open && onClose()}>
       {creative ? (
         <DialogContent className="sm:max-w-3xl">
-          <Details creative={creative} now={now} />
+          {/* A new key starts from the ad that was opened, and not from a version picked in the one before. */}
+          <Opened key={creative.id} competitorId={competitorId} creative={creative} now={now} />
         </DialogContent>
       ) : null}
     </Dialog>

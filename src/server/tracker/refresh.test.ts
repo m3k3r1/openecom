@@ -297,6 +297,55 @@ describe('what the library says about a creative', () => {
     expect(tracker.fake.requests.map((request) => request.route)).toEqual(['list', 'list']);
   });
 
+  it('includes the group of versions the creative is in, which a later read of a running creative takes over too', async () => {
+    const competitorId = tracker.follow();
+    tracker.fake.setPage(NORTH_PEAK, {
+      live: [
+        rawCreative({ ...northPeak, id: FIRST, groupId: '1012000000001' }),
+        // The library gives no group for a few creatives.
+        rawCreative({ ...northPeak, id: SECOND, groupId: null }),
+      ],
+      stopped: [rawCreative({ ...northPeak, id: HISTORY, active: false, groupId: '1012000000001' })],
+    });
+    await tracker.refresh(competitorId);
+
+    const stored = tracker.creatives(competitorId);
+    expect(stored.get(FIRST)?.versionGroupId).toBe('1012000000001');
+    expect(stored.get(SECOND)?.versionGroupId).toBeNull();
+    // A creative that the first load read as history is in its group as well.
+    expect(stored.get(HISTORY)).toMatchObject({ state: 'stopped', versionGroupId: '1012000000001' });
+    expect((await listed(competitorId)).get(FIRST)?.versionGroupId).toBe('1012000000001');
+    expect((await listed(competitorId)).get(SECOND)?.versionGroupId).toBeNull();
+
+    // The library regroups the first one and gives the second a group.
+    tracker.fake.setPage(NORTH_PEAK, {
+      live: [
+        rawCreative({ ...northPeak, id: FIRST, groupId: '1012000000002' }),
+        rawCreative({ ...northPeak, id: SECOND, groupId: '1012000000002' }),
+      ],
+    });
+    await tracker.refreshNextDay(competitorId);
+
+    const later = tracker.creatives(competitorId);
+    expect(later.get(FIRST)?.versionGroupId).toBe('1012000000002');
+    expect(later.get(SECOND)?.versionGroupId).toBe('1012000000002');
+    // The stopped one is not read again, so it stays where it was.
+    expect(later.get(HISTORY)?.versionGroupId).toBe('1012000000001');
+  });
+
+  it('gives a stored creative that has no group yet its group at the next read, and stores it once', async () => {
+    const competitorId = tracker.follow({ loadStoppedCreatives: false });
+    tracker.fake.setPage(NORTH_PEAK, { live: [rawCreative({ ...northPeak, id: FIRST, groupId: '1012000000001' })] });
+    await tracker.refresh(competitorId);
+    // A creative that was stored when a read kept no group.
+    tracker.deps.db.update(creative).set({ versionGroupId: null }).run();
+
+    await tracker.refreshNextDay(competitorId);
+
+    expect(tracker.creatives(competitorId).size).toBe(1);
+    expect(tracker.creatives(competitorId).get(FIRST)?.versionGroupId).toBe('1012000000001');
+  });
+
   it('stays as it was for a creative that has stopped', async () => {
     const competitorId = tracker.follow({ loadStoppedCreatives: false });
     const kept = rawCreative({ ...northPeak, id: SECOND });

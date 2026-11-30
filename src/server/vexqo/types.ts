@@ -2,7 +2,7 @@
 // Meta's library and a "page" is the party that runs it. The names of the
 // data source's own fields stay inside this folder.
 
-import type { PageDetails } from '../../shared/types';
+import type { PageDetails, ProductOption } from '../../shared/types';
 
 /** Who caused a request: a signed-in user, the scheduler, or one agent token. */
 export type Actor = { kind: 'user' } | { kind: 'schedule' } | { kind: 'token'; tokenId: string };
@@ -76,6 +76,12 @@ export interface Creative {
   platforms: string[];
   /** How many creatives the library groups with this one, itself included. Null when it does not say. */
   versionCount: number | null;
+  /**
+   * The id of the group the library puts the creative in with its versions.
+   * The members of a group come as separate creatives that share it. Null
+   * when the library gives none, as it does for a few creatives.
+   */
+  versionGroupId: string | null;
   /** The library's name for the format, such as `IMAGE`, `VIDEO` or `DCO`. Null when it gives none. */
   format: string | null;
   /** The two-letter codes of the countries the library says the creative reached, in upper case. */
@@ -124,11 +130,20 @@ export interface CreativeList {
 
 export interface ProductVariant {
   id: string;
+  /** The store's name for the variant, or the values of its options when it gave no name. */
   title: string | null;
+  /** The store's own code for the variant. */
+  sku: string | null;
   /** A decimal number in text, as the data source returns it. */
   price: string | null;
   compareAtPrice: string | null;
   available: boolean | null;
+  /**
+   * How many the store says it has left. Null when the store publishes no
+   * number, which is the rule: it is never read from whether the variant can
+   * be bought.
+   */
+  inventoryQuantity: number | null;
 }
 
 export interface ShopifyProduct {
@@ -138,6 +153,12 @@ export interface ShopifyProduct {
   handle: string | null;
   name: string | null;
   brand: string | null;
+  /** What the store files the product under, such as "Backpacks". */
+  productType: string | null;
+  /** The store's description of the product as plain text, with no markup. */
+  description: string | null;
+  tags: string[];
+  options: ProductOption[];
   currency: string | null;
   /** Prices are decimal numbers in text. `price` is the selected variant's, or the product's own. */
   price: string | null;
@@ -148,6 +169,10 @@ export interface ShopifyProduct {
   available: boolean | null;
   images: string[];
   variants: ProductVariant[];
+  /** The rating the store shows for the product, on the store's own scale. Null when the answer has none. */
+  rating: number | null;
+  /** How many reviews the rating is from. */
+  reviewCount: number | null;
   store: {
     name: string | null;
     domain: string | null;

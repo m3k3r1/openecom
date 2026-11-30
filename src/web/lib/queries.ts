@@ -11,9 +11,11 @@ import type {
   CompetitorListResponse,
   CompetitorPreviewResponse,
   CompetitorResponse,
-  CreativeListResponse,
+  CreativeGroupListResponse,
+  CreativeVersionsResponse,
   DigestSettingsResponse,
   KeySavedResponse,
+  ProductDetailResponse,
   ProductListResponse,
   SettingsResponse,
   TimelineEventType,
@@ -89,11 +91,29 @@ export function timelineQuery(id: string, kind?: TimelineEventType) {
   });
 }
 
-export function creativesQuery(id: string, state?: 'live' | 'stopped') {
+/**
+ * The ads of a competitor with the versions of one ad as one entry: all of
+ * them, or only the running or only the stopped ones. The answer also says
+ * how many ads the entries stand for.
+ */
+export function creativeGroupsQuery(id: string, state?: 'live' | 'stopped') {
   return queryOptions({
-    queryKey: [COMPETITOR_KEY, id, 'creatives', state ?? 'all'],
+    queryKey: [COMPETITOR_KEY, id, 'creative-groups', state ?? 'all'],
     queryFn: ({ signal }) =>
-      api<CreativeListResponse>(`${competitorPath(id)}/creatives${state ? `?state=${state}` : ''}`, { signal }),
+      api<CreativeGroupListResponse>(`${competitorPath(id)}/creatives/groups${state ? `?state=${state}` : ''}`, {
+        signal,
+      }),
+  });
+}
+
+/** The versions of one ad: the stored ads of its group, in the order they started. */
+export function creativeVersionsQuery(id: string, creativeId: string) {
+  return queryOptions({
+    queryKey: [COMPETITOR_KEY, id, 'creative-versions', creativeId],
+    queryFn: ({ signal }) =>
+      api<CreativeVersionsResponse>(`${competitorPath(id)}/creatives/${encodeURIComponent(creativeId)}/versions`, {
+        signal,
+      }),
   });
 }
 
@@ -101,6 +121,15 @@ export function productsQuery(id: string) {
   return queryOptions({
     queryKey: [COMPETITOR_KEY, id, 'products'],
     queryFn: ({ signal }) => api<ProductListResponse>(`${competitorPath(id)}/products`, { signal }),
+  });
+}
+
+/** One product with its ads, its price history and what the store says about it. */
+export function productQuery(id: string, productId: string) {
+  return queryOptions({
+    queryKey: [COMPETITOR_KEY, id, 'products', productId],
+    queryFn: ({ signal }) =>
+      api<ProductDetailResponse>(`${competitorPath(id)}/products/${encodeURIComponent(productId)}`, { signal }),
   });
 }
 

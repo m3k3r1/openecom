@@ -25,6 +25,7 @@ function creative(id: string, overrides: Partial<CreativeSummary> = {}): Creativ
     callToAction: 'Shop now',
     platforms: ['FACEBOOK'],
     versionCount: 1,
+    versionGroupId: null,
     format: 'IMAGE',
     reachedCountries: [],
     isBaseline: false,
@@ -89,7 +90,7 @@ const entriesIn = (group: HTMLElement) => [...group.querySelectorAll<HTMLElement
 describe('the timeline', () => {
   it('groups the entries by the day they happened on, the newest day first', () => {
     render(
-      <Timeline
+      <Timeline competitorId="rival"
         now={NOW}
         entries={[
           // Given out of order, as two pages can arrive.
@@ -119,7 +120,7 @@ describe('the timeline', () => {
 
   it('keeps the entries of the first load out of the days and under one collapsed group', () => {
     render(
-      <Timeline
+      <Timeline competitorId="rival"
         now={NOW}
         entries={[
           creativeEntry('found-by-refresh', 'creative_started', day(26)),
@@ -152,7 +153,7 @@ describe('the timeline', () => {
   });
 
   it('shows a price change with the value before, the value after, and the ads that link to the product', () => {
-    render(<Timeline now={NOW} entries={[priceEntry('price-drop', day(26))]} />);
+    render(<Timeline competitorId="rival" now={NOW} entries={[priceEntry('price-drop', day(26))]} />);
 
     const [entry] = entriesIn(dayGroups()[0]!);
     expect(entry!.dataset.entryType).toBe('price_changed');
@@ -185,7 +186,7 @@ describe('the timeline', () => {
         after: { available: false, state: 'out_of_stock' },
       },
     };
-    render(<Timeline now={NOW} entries={[entry]} />);
+    render(<Timeline competitorId="rival" now={NOW} entries={[entry]} />);
 
     const row = entriesIn(dayGroups()[0]!)[0]!;
     expect(row.querySelector('[data-slot="value-before"]')!.textContent).toContain('In stock');
@@ -200,7 +201,7 @@ describe('the timeline', () => {
       text: 'The whole text of an ad that is no longer in the library.',
     });
     render(
-      <Timeline now={NOW} entries={[creativeEntry('gone', 'creative_stopped', day(25), { creative: stopped })]} />,
+      <Timeline competitorId="rival" now={NOW} entries={[creativeEntry('gone', 'creative_stopped', day(25), { creative: stopped })]} />,
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'View ad: Title of gone' }));
@@ -214,7 +215,7 @@ describe('the timeline', () => {
   it('shows a plain placeholder for a file that is missing or was not stored', () => {
     const noFile = { url: null, contentType: null, posterUrl: null };
     render(
-      <Timeline
+      <Timeline competitorId="rival"
         now={NOW}
         entries={[
           creativeEntry('not-fetched', 'creative_started', day(26), {
@@ -235,7 +236,7 @@ describe('the timeline', () => {
   it('shows the kind it is narrowed to and reports the choice of another, without filtering by itself', () => {
     const picked: string[] = [];
     render(
-      <Timeline
+      <Timeline competitorId="rival"
         now={NOW}
         kind="price_changed"
         onKindChange={(kind) => picked.push(kind)}
@@ -252,7 +253,7 @@ describe('the timeline', () => {
 
   it('says that the timeline has no entry of the kind when it is narrowed and empty, and offers all changes', () => {
     const picked: string[] = [];
-    render(<Timeline now={NOW} kind="availability_changed" onKindChange={(kind) => picked.push(kind)} entries={[]} />);
+    render(<Timeline competitorId="rival" now={NOW} kind="availability_changed" onKindChange={(kind) => picked.push(kind)} entries={[]} />);
 
     expect(screen.getByText('No entries of this kind')).toBeTruthy();
     expect(screen.getByText(/The filter is set to "Availability changes", and the timeline has no such entry\./)).toBeTruthy();
@@ -265,10 +266,109 @@ describe('the timeline', () => {
 
   it('marks its entries as on their way out while those of a newly picked kind load', () => {
     render(
-      <Timeline now={NOW} kind="price_changed" onKindChange={() => {}} changingKind entries={[priceEntry('p', day(26))]} />,
+      <Timeline competitorId="rival" now={NOW} kind="price_changed" onKindChange={() => {}} changingKind entries={[priceEntry('p', day(26))]} />,
     );
 
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+  });
+
+  /** An entry about one version of the ad whose versions share the group `tent-sale`. */
+  function versionEntry(
+    id: string,
+    type: 'creative_started' | 'creative_stopped',
+    happenedAt: number,
+    overrides: Partial<TimelineEntry> = {},
+  ): TimelineEntry {
+    return creativeEntry(id, type, happenedAt, {
+      creative: creative(id, { versionGroupId: 'tent-sale', startedAt: happenedAt }),
+      ...overrides,
+    });
+  }
+
+  it('shows the entries of one day about versions of one ad as one entry, with the count and the version that started first', () => {
+    render(
+      <Timeline
+        competitorId="rival"
+        now={NOW}
+        entries={[
+          versionEntry('late', 'creative_started', day(26, 15)),
+          versionEntry('first', 'creative_started', day(26, 9)),
+          versionEntry('second', 'creative_started', day(26, 9) + 60_000),
+          // An ad with no group, the stop of a version and a version of another day stay entries of their own.
+          creativeEntry('alone', 'creative_started', day(26, 10)),
+          versionEntry('stopped', 'creative_stopped', day(26, 11)),
+          versionEntry('next-day', 'creative_started', day(27, 9)),
+        ]}
+      />,
+    );
+
+    const [newerDay, saleDay] = dayGroups();
+    expect(entriesIn(newerDay!)).toHaveLength(1);
+    expect(within(newerDay!).getByText('Ad started')).toBeTruthy();
+    const rows = entriesIn(saleDay!);
+    expect(rows).toHaveLength(3);
+    const [merged, stop, alone] = rows;
+    // The three starts are one entry, at the place of the newest of them.
+    expect(within(merged!).getByText('Ad started, 3 versions')).toBeTruthy();
+    expect(within(merged!).getByText('Title of first')).toBeTruthy();
+    expect(within(merged!).queryByText('Title of late')).toBeNull();
+    expect(within(merged!).getAllByRole('button', { name: /^View ad/ })).toHaveLength(1);
+    expect(within(stop!).getByText('Ad stopped')).toBeTruthy();
+    expect(within(alone!).getByText('Ad started')).toBeTruthy();
+    // The count above the entries is of what is shown.
+    expect(document.querySelector('[data-slot="timeline-count"]')?.textContent).toBe('4 entries');
+  });
+
+  it('keeps a restart apart from a start, and the entries of the first load apart from the others', () => {
+    const grouped = groupTimeline([
+      versionEntry('start-1', 'creative_started', day(26, 9)),
+      versionEntry('start-2', 'creative_started', day(26, 9)),
+      versionEntry('restart-1', 'creative_started', day(26, 10), { isRestart: true }),
+      versionEntry('restart-2', 'creative_started', day(26, 10), { isRestart: true }),
+      versionEntry('before-1', 'creative_started', day(26, 8), { isBaseline: true }),
+    ]);
+
+    expect(grouped.days.map((group) => group.entries.map((entry) => [entry.id, entry.versions]))).toEqual([
+      [
+        ['restart-1', 2],
+        ['start-1', 2],
+      ],
+    ]);
+    expect(grouped.baseline.map((group) => group.entries.map((entry) => [entry.id, entry.versions]))).toEqual([
+      [['before-1', 1]],
+    ]);
+    expect(grouped.baselineCount).toBe(1);
+  });
+
+  it('takes the lower library id as the lead of two versions that started together', () => {
+    const grouped = groupTimeline([
+      versionEntry('b', 'creative_started', day(26, 9), {
+        creative: creative('b', { versionGroupId: 'tent-sale', startedAt: day(26, 9), libraryId: '900000000100' }),
+      }),
+      versionEntry('a', 'creative_started', day(26, 9), {
+        creative: creative('a', { versionGroupId: 'tent-sale', startedAt: day(26, 9), libraryId: '99000000001' }),
+      }),
+    ]);
+
+    expect(grouped.days[0]?.entries.map((entry) => [entry.id, entry.versions])).toEqual([['a', 2]]);
+  });
+
+  it('says that a count can still grow for the oldest day it has loaded, while older entries are left to load', () => {
+    const entries = [
+      versionEntry('newer-1', 'creative_started', day(27, 9)),
+      versionEntry('newer-2', 'creative_started', day(27, 9)),
+      versionEntry('older-1', 'creative_started', day(26, 9)),
+      versionEntry('older-2', 'creative_started', day(26, 9)),
+    ];
+    const view = render(<Timeline competitorId="rival" now={NOW} entries={entries} hasMore onLoadMore={() => {}} />);
+
+    const [newerDay, olderDay] = dayGroups();
+    expect(within(newerDay!).getByText('Ad started, 2 versions')).toBeTruthy();
+    // The next page can hold more versions of that day.
+    expect(within(olderDay!).getByText('Ad started, 2 versions so far')).toBeTruthy();
+
+    view.rerender(<Timeline competitorId="rival" now={NOW} entries={entries} />);
+    expect(within(dayGroups()[1]!).getByText('Ad started, 2 versions')).toBeTruthy();
   });
 
   it('sorts the entries newest first and counts those of the first load apart', () => {
