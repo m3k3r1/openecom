@@ -32,7 +32,7 @@ test('the landing page loads with the default data set and no error', async ({ p
 
   await expect(page.locator('html')).toHaveAttribute('data-set', 'sample');
   await expect(page.locator('#data-note')).toHaveText('Sample data: the stores are invented');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText("Your competitors' ads, next to their prices");
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText("Your competitors' ads, next to their products");
   // The sidebar lists the three invented stores with their live ad counts.
   const stores = page.getByRole('group', { name: 'Stores on the watchlist' }).getByRole('button');
   await expect(stores).toHaveCount(3);
