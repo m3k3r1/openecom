@@ -203,6 +203,7 @@ button.pill {
 
 .hero {
   padding: 72px 0 44px;
+  text-align: center;
 }
 
 .hero .pill {
@@ -210,6 +211,8 @@ button.pill {
 }
 
 .hero h1 {
+  margin-inline: auto;
+  max-width: none;
   font-size: clamp(40px, 6.6vw, 88px);
   line-height: 1;
   letter-spacing: -0.03em;
