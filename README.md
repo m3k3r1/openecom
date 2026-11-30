@@ -16,7 +16,7 @@ Want to use OpenEcom without running a server? The hosted version includes your 
 
 Each monthly plan includes a usage allowance. Need more? Buy a top-up from the billing page. Top-ups carry over between months; the monthly allowance resets each paid period. Refreshes pause when the balance runs out, and your saved history stays readable.
 
-**[Check hosted availability and plans](https://openecom.vexqo.dev/#hosted)**. Paid signups are being prepared; the page shows plans when checkout is available.
+**[View hosted plans](https://openecom.vexqo.dev/#hosted)**. Plans start at $10 per month, with optional usage top-ups. Sign in or create an account to subscribe through Stripe.
 
 ## Why OpenEcom?
 

@@ -1,6 +1,6 @@
 # Hosted readiness — 2026-11-30
 
-The repository, landing page and hosted app are public. The hosted app currently supports accounts and sample data; paid plans and live tracking remain disabled until the production services below are configured.
+The repository, landing page and hosted app are public. Live Stripe billing and managed Vexqo access are configured. The landing shows the live plans, and the deployed app creates live Checkout and customer portal sessions. No real payment was submitted during verification; the remaining checks are listed below.
 
 ## Published
 
@@ -57,15 +57,20 @@ Run the hosted preview again with `pnpm preview:hosted`. Its accounts and data d
 - In-app browser: signup, plan selection, simulated payment, competitor lookup/import, top-up, cancellation, history after cancellation, and subscription restart worked. The fixture imported five live creatives and four products. Desktop landing styling and narrow billing were inspected; the automated landing check covers 390px pricing and its signup link.
 - The existing database was backed up to `data/backups/hosted-review-2026-11-30.db` before migration. After restart, both databases passed `quick_check`, and counts matched: 1 competitor, 326 creatives, 4 products and 333 timeline events. Both new billing schema fields/tables are present. Both running apps answered their health checks.
 
-## Remaining before a paid public launch
+## Production billing verification
 
 OpenEcom's Stripe account is now activated and live CLI access is authorized. The live Starter, Growth and Scale prices, customer portal and production webhook have been created. Stripe's business website, portal return URL and webhook URL use the corrected OpenEcom domains. Checkout's one-subscription limit is enabled, with existing subscribers directed to the app's billing page.
 
-1. Enter the live Stripe API key and matching webhook signing secret in the deployment. The approved Vexqo key and live tier/portal settings are saved in Dokploy, awaiting a complete configuration and restart. Keep billing disabled until these are ready together.
-2. Deploy the completed configuration and verify public pricing, sign-in and Checkout. The running app still returns `available: false` from `/api/plans`, so the landing intentionally shows its preparation message.
-3. Verify deployed webhook delivery, renewal, payment failure and checkout return behavior in an isolated sandbox. Local readback does not establish automatic fulfillment.
-4. Configure an actual mail sender and verify password reset and digest delivery.
-5. Configure and test off-server backups of the persistent data volume.
+- After the operator entered both Stripe secrets, the app was deployed with the complete configuration and became healthy. Public `/api/plans` returns `available: true`, with Starter $10, Growth $30 and Scale $100 monthly, including $10, $36 and $120 of usage respectively.
+- The live landing visibly renders all three cards and the top-up explanation. **Use hosted** leads to the working sign-in page. The real store examples remain the default.
+- A separate verification account successfully signed up, read its billing state, created a live Starter Checkout session for $10 USD, and opened a customer portal session. Stripe readback confirmed the correct live price, workspace metadata and OpenEcom return URLs. Checkout visibly displayed **OpenEcom Starter** at **$10.00 per month**. No payment details or charge were submitted; the verification account was signed out.
+- Stripe delivered a harmless `product.created` event to the production webhook and recorded HTTP 200 with `{"received":true}`. That event was enabled temporarily for this connectivity check; the endpoint was restored to its seven billing events afterward. An unsigned request was rejected with HTTP 400. This verifies signed delivery and rejection of unsigned requests, not paid credit fulfillment.
+
+## Remaining production checks
+
+1. Verify renewal, payment failure and checkout return behavior in an isolated deployed sandbox. A real paid production transaction has not been tested; the earlier sandbox checks above cover payment records and balance synchronization.
+2. Configure an actual mail sender and verify password reset and digest delivery.
+3. Configure and test off-server backups of the persistent data volume.
 
 The earlier handoff references twelve review findings but describes only the four fixed here. This report does not assert that the other findings are resolved. The earlier open product work also remains: paid reach details, dynamic creative version copy, active-time/display-link fields, decisions about stop detection and continued product refreshes, and the reported upstream Shopify inconsistencies. The stop rules were not changed in this work.
 
