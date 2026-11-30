@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>Two lenses side by side</title>
+  <rect width="32" height="32" rx="7" fill="#3b5ba8"/>
+  <circle cx="11" cy="18" r="5" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+  <circle cx="21" cy="18" r="5" fill="none" stroke="#ffffff" stroke-width="2.4"/>
+  <path d="M9 12.5 11 8h2.5v5M23 12.5 21 8h-2.5v5" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

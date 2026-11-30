@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export type NameKind = 'route' | 'id' | 'class' | 'file' | 'built file';
+export type NameKind = 'route' | 'id' | 'class' | 'data attribute' | 'file' | 'built file';
 
 /** A name that reaches the browser, and the file it comes from. */
 export interface CodeName {
@@ -83,6 +83,66 @@ export function namesInSource(source: SourceText): CodeName[] {
   return names;
 }
 
+// The landing page under landing/ is plain HTML, CSS and JavaScript, so its
+// names are read from all three: the attributes of its markup, the selectors
+// of its style sheet and the names its script sets or looks up.
+const DATA_ATTRIBUTE = /(?<![\w-])(data-[a-z0-9-]+)(?:=(["'])([^"']*)\2)?/g;
+const CSS_SELECTOR_NAME = /[.#](-?[A-Za-z_][\w-]*)/g;
+const CSS_URL_OR_STRING = /url\([^)]*\)|(["'])(?:\\.|(?!\1)[^\\])*\1/g;
+const SCRIPT_CLASS_CALL = /classList\.(?:add|remove|toggle|contains)\(([^)]*)\)/g;
+const SCRIPT_NAME_CALL = /(?:getElementById|copyOf|byId)\(\s*(["'])([^"']+)\1/g;
+const SCRIPT_CLASS_SET = /\.className\s*=\s*(["'])([^"']*)\1/g;
+const SCRIPT_DATASET = /\.dataset\.([A-Za-z]\w*)/g;
+const SCRIPT_PART = /data-part="([^"]+)"/g;
+const QUOTED = /(["'])([^"']*)\1/g;
+
+/** The names a file of the landing page holds: by its kind, the markup's, the style sheet's or the script's. */
+export function namesInLandingSource(source: SourceText): CodeName[] {
+  const file = source.file;
+  const names: CodeName[] = [];
+  const add = (kind: NameKind, name: string) => {
+    if (name !== '') names.push({ kind, name, file });
+  };
+
+  if (file.endsWith('.css')) {
+    // Selectors only: a value in quotes or in url() is no name.
+    const rules = source.text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(CSS_URL_OR_STRING, ' ');
+    // A selector is the text before a brace, also inside an at-rule such as @media.
+    for (const [, selector = ''] of rules.matchAll(/([^{}]*)\{/g)) {
+      if (selector.trim().startsWith('@')) continue;
+      for (const [whole, name = ''] of selector.matchAll(CSS_SELECTOR_NAME)) {
+        // A number such as .5 is no class.
+        if (/^[.#]\d/.test(whole)) continue;
+        add(whole.startsWith('#') ? 'id' : 'class', name);
+      }
+    }
+    return names;
+  }
+
+  if (file.endsWith('.html')) {
+    names.push(...namesInSource(source));
+    for (const [, attribute = '', , value] of source.text.matchAll(DATA_ATTRIBUTE)) {
+      add('data attribute', attribute);
+      if (value) add('data attribute', value);
+    }
+    return names;
+  }
+
+  // A script: the class names it sets, the ids and pieces it looks up, and the data attributes it reads.
+  for (const [, inside = ''] of source.text.matchAll(SCRIPT_CLASS_CALL)) {
+    for (const [, , name = ''] of inside.matchAll(QUOTED)) for (const one of name.split(/\s+/)) add('class', one);
+  }
+  for (const [, , name = ''] of source.text.matchAll(SCRIPT_CLASS_SET)) {
+    for (const one of name.split(/\s+/)) add('class', one);
+  }
+  for (const [, , name = ''] of source.text.matchAll(SCRIPT_NAME_CALL)) add('id', name);
+  for (const [, name = ''] of source.text.matchAll(SCRIPT_DATASET)) add('data attribute', name);
+  for (const [, name = ''] of source.text.matchAll(SCRIPT_PART)) add('data attribute', name);
+  return names;
+}
+
+const LANDING_SOURCE = /\.(?:html|css|js)$/;
+
 /**
  * Finds the source file that declares the forbidden segment of a route path. A
  * path is often put together from a prefix in one file and a rest in another,
@@ -132,8 +192,9 @@ function entriesUnder(folder: string) {
 
 /**
  * Collects every checked name of the project at `root`: the route paths, the
- * file and folder names under `src`, the id and class literals in its source
- * files, and the file names under `dist/web` when that folder exists.
+ * file and folder names under `src` and `landing`, the id and class literals
+ * in their source files, the data attributes of the landing page, and the file
+ * names under `dist/web` when that folder exists.
  */
 export function collectNames(root: string, routePaths: string[]): CodeName[] {
   const shown = (path: string) => relative(root, path).split(sep).join('/');
@@ -150,6 +211,14 @@ export function collectNames(root: string, routePaths: string[]): CodeName[] {
   }
 
   names.push(...routeNames(routePaths, serverSources, 'src/server/app.ts'));
+
+  // The landing page: every file and folder name, and the names in its markup, style sheet and script.
+  for (const entry of entriesUnder(join(root, 'landing'))) {
+    const file = shown(entry.path);
+    names.push({ kind: 'file', name: entry.name, file });
+    if (!entry.isFile || !LANDING_SOURCE.test(entry.name)) continue;
+    names.push(...namesInLandingSource({ file, text: readFileSync(entry.path, 'utf8') }));
+  }
 
   const built = join(root, 'dist', 'web');
   for (const entry of entriesUnder(built)) {

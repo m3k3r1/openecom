@@ -18,9 +18,16 @@ export interface SourceText {
   /**
    * `text` for a file that is public as a whole, such as a doc. `code` for a
    * source file of the web app, where only the text a user reads is checked.
+   * `markup` for an HTML page, where the text between the tags and the
+   * attributes a user reads or hears are checked.
    */
-  kind: 'text' | 'code';
+  kind: 'text' | 'code' | 'markup';
   text: string;
+  /**
+   * True for the project's own words on the landing page, which are also held
+   * to its wording rules. A store's ad text in a data set is not.
+   */
+  wording?: boolean;
 }
 
 export interface Hit {
@@ -155,10 +162,67 @@ export function visibleText(code: string, file: string): string {
   return result + blank.slice(at);
 }
 
+// The landing page's wording rules: no exclamation mark, no em dash, no
+// marketing words, never "beta", and no claim to be the cheapest, the best or
+// more reliable than anything.
+const WORDING = new RegExp(
+  '!|\u2014|(?<![a-z0-9])(?:' +
+    [
+      'seamless(?:ly)?',
+      'powerful',
+      'effortless(?:ly)?',
+      'unlock(?:s|ed|ing)?',
+      'supercharg(?:e|es|ed|ing)',
+      'beta',
+      'cheapest',
+      'best',
+      'more\\s+reliable',
+    ].join('|') +
+    ')(?![a-z0-9])',
+  'gi',
+);
+
+/** Finds what breaks the wording rules of the landing page. */
+export function findWordingProblems(text: string): FoundWord[] {
+  return [...text.matchAll(WORDING)].map((match) => ({ index: match.index, word: match[0] }));
+}
+
+// The attributes of an HTML page whose values a user reads or hears.
+const READ_ATTRIBUTE = /(?<![\w-])(?:alt|title|aria-label|content|placeholder)=(["'])([\s\S]*?)\1/g;
+
+/**
+ * The text of an HTML page that a user can read, each piece at its place.
+ * Comments, scripts, styles and tags are blanked, apart from the values of
+ * the attributes in READ_ATTRIBUTE. Line breaks stay.
+ */
+export function visibleMarkup(html: string): string {
+  const blank = (text: string) => text.replace(/[^\n\r]/g, ' ');
+  return html
+    .replace(/<!--[\s\S]*?-->/g, blank)
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, blank)
+    .replace(/<[^>]*>/g, (tag) => {
+      let kept = blank(tag);
+      for (const match of tag.matchAll(READ_ATTRIBUTE)) {
+        const value = match[2] ?? '';
+        const at = (match.index ?? 0) + match[0].indexOf(value, match[0].indexOf('=') + 2);
+        kept = kept.slice(0, at) + value + kept.slice(at + value.length);
+      }
+      return kept;
+    });
+}
+
+function checkedText(source: SourceText): string {
+  if (source.kind === 'code') return visibleText(source.text, source.file);
+  if (source.kind === 'markup') return visibleMarkup(source.text);
+  return source.text;
+}
+
 export function hitsIn(source: SourceText): Hit[] {
-  const checked = source.kind === 'code' ? visibleText(source.text, source.file) : source.text;
+  const checked = checkedText(source);
   const lines = source.text.split('\n');
-  return findMethodWords(checked).map(({ index, word }) => {
+  const found = [...findMethodWords(checked), ...(source.wording ? findWordingProblems(checked) : [])];
+  found.sort((a, b) => a.index - b.index);
+  return found.map(({ index, word }) => {
     const line = checked.slice(0, index).split('\n').length;
     return { file: source.file, line, word, lineText: (lines[line - 1] ?? '').trim() };
   });
@@ -177,9 +241,10 @@ function filesUnder(folder: string): string[] {
 
 /**
  * Reads the public text of the project at `root`: the README, every file
- * under `docs` and `skills`, and the source of the web app, which is the
- * TypeScript under `src/web` and under `src/shared` without the tests. A file
- * that is no text, such as an image, is left out.
+ * under `docs` and `skills`, the source of the web app, which is the
+ * TypeScript under `src/web` and under `src/shared` without the tests, and the
+ * HTML and JavaScript of the landing page under `landing`. A file that is no
+ * text, such as an image, is left out.
  */
 export function collectPublicText(root: string): SourceText[] {
   const shown = (path: string) => relative(root, path).split(sep).join('/');
@@ -199,6 +264,18 @@ export function collectPublicText(root: string): SourceText[] {
     sources.push({ file: shown(path), kind: 'code', text: readFileSync(path, 'utf8') });
   }
 
+  // The landing page: its markup, its script, and its data sets, of which only
+  // the default set and the script are the project's own words. The real set
+  // holds what stores wrote, so it is checked for the method words alone.
+  for (const path of filesUnder(join(root, 'landing'))) {
+    const file = shown(path);
+    const text = () => readFileSync(path, 'utf8');
+    if (file.endsWith('.html')) sources.push({ file, kind: 'markup', text: text(), wording: true });
+    else if (file.endsWith('.js')) {
+      sources.push({ file, kind: 'code', text: text(), wording: !file.startsWith('landing/real/') });
+    }
+  }
+
   return sources;
 }
 
@@ -215,9 +292,11 @@ function main() {
     console.error(`${file}:${line}: "${word}" in: ${lineText}`);
   }
   console.error(
-    `\n${hits.length} ${hits.length === 1 ? 'place describes' : 'places describe'} how data is collected. ` +
+    `\n${hits.length} ${hits.length === 1 ? 'place breaks' : 'places break'} the rules of public text. ` +
       "Public text says what the app shows and that the data comes from the data source's API, " +
-      'and not how that data is gathered. "Reverse proxy" is the one phrase that is allowed.',
+      'and not how that data is gathered. "Reverse proxy" is the one phrase that is allowed. ' +
+      'The landing page also has no exclamation mark, no em dash, no marketing word, never "beta", ' +
+      'and no claim to be the cheapest, the best or more reliable.',
   );
   process.exitCode = 1;
 }

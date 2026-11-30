@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>OpenEcom · Your competitors' ads, next to their prices</title>
+    <meta
+      name="description"
+      content="OpenEcom is a free, open-source tracker for online stores. It shows which Meta ads your competitors run, which products those ads sell and what those products cost. You run it on your own server with your own Vexqo API key."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="OpenEcom · Your competitors' ads, next to their prices" />
+    <meta
+      property="og:description"
+      content="A free, open-source tracker that shows which Meta ads your competitors run, which products those ads sell and what those products cost."
+    />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <!-- REPOSITORY LINK: the repository is not published yet. Each of the four links marked data-repository-link points to "#". Put the repository's address in their href. -->
+    <div class="wrap">
+      <header class="site-header">
+        <a class="brand" href="#top">
+          <svg width="26" height="22" viewBox="0 0 26 22" fill="none" aria-hidden="true">
+            <circle cx="7.5" cy="14" r="5.5" stroke="currentColor" stroke-width="2" />
+            <circle cx="18.5" cy="14" r="5.5" stroke="currentColor" stroke-width="2" />
+            <path d="M5 8.5 7.4 3h2.9v5.5M21 8.5 18.6 3h-2.9v5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span data-product-name>OpenEcom</span>
+        </a>
+        <nav aria-label="Sections">
+          <a href="#features">What it tracks</a>
+          <a href="#cost">Cost</a>
+          <a class="repository" href="#" data-repository-link>GitHub</a>
+        </nav>
+        <a class="button small" href="#get">Get it</a>
+      </header>
+
+      <main id="top">
+        <section class="hero">
+          <a class="pill" href="#get">Open source</a>
+          <h1>Your competitors' ads, <br class="wide-only" />next to their prices</h1>
+        </section>
+
+        <section class="demo" aria-label="A sketch of the app that you can click around in">
+          <div class="sketch" id="sketch" data-playing="false" data-view="timeline">
+            <noscript>
+              <p class="sketch-fallback">
+                The sketch needs JavaScript. Without it, picture a list of stores on the left and one store's ads, prices
+                and stock on the right.
+              </p>
+            </noscript>
+
+            <div class="sk-side">
+              <div class="sk-bar">
+                <span class="sk-lights" aria-hidden="true"><i></i><i></i><i></i></span>
+                <button type="button" class="sk-icon" id="sketch-play" aria-label="Pause the sketch" hidden>
+                  <svg class="when-playing" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                    <path d="M4 2.5v9M10 2.5v9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                  </svg>
+                  <svg class="when-still" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                    <path d="M4 2.3v9.4L11.5 7z" fill="currentColor" />
+                  </svg>
+                </button>
+              </div>
+              <div class="sk-field" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                  <rect x="2" y="2" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4" />
+                  <rect x="9" y="2" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4" />
+                  <rect x="2" y="9" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4" />
+                  <rect x="9" y="9" width="5" height="5" rx="1.2" stroke="currentColor" stroke-width="1.4" />
+                </svg>
+                <span>Watchlist</span>
+                <em id="sketch-store-count"></em>
+              </div>
+              <div class="sk-stores" id="sketch-stores" role="group" aria-label="Stores on the watchlist"></div>
+              <div class="sk-foot" aria-hidden="true">
+                <svg width="17" height="14" viewBox="0 0 26 22" fill="none">
+                  <circle cx="7.5" cy="14" r="5.5" stroke="currentColor" stroke-width="2.2" />
+                  <circle cx="18.5" cy="14" r="5.5" stroke="currentColor" stroke-width="2.2" />
+                  <path d="M5 8.5 7.4 3h2.9v5.5M21 8.5 18.6 3h-2.9v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span data-product-name>OpenEcom</span>
+              </div>
+            </div>
+
+            <div class="sk-main">
+              <div class="sk-page" id="sketch-page">
+                <div class="sk-head">
+                  <div class="sk-title">
+                    <p class="sk-name" id="sketch-name"></p>
+                    <span class="sk-verified" id="sketch-verified" hidden>
+                      <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                        <circle cx="7" cy="7" r="6" stroke="currentColor" stroke-width="1.3" />
+                        <path d="m4.4 7.2 1.8 1.8 3.4-3.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                      Verified page
+                    </span>
+                  </div>
+                  <p class="sk-sub" id="sketch-sub"></p>
+                  <dl class="sk-facts" id="sketch-facts"></dl>
+                </div>
+                <div class="sk-tabs" role="tablist" aria-label="Views of this store" id="sketch-tabs">
+                  <button type="button" role="tab" id="tab-timeline" data-view="timeline" aria-selected="true" aria-controls="sketch-panel">
+                    Timeline
+                  </button>
+                  <button type="button" role="tab" id="tab-live" data-view="live" aria-selected="false" aria-controls="sketch-panel" tabindex="-1">
+                    Live ads <em data-part="count"></em>
+                  </button>
+                  <button type="button" role="tab" id="tab-products" data-view="products" aria-selected="false" aria-controls="sketch-panel" tabindex="-1">
+                    Products <em data-part="count"></em>
+                  </button>
+                  <i class="sk-tab-line" id="sketch-tab-line" aria-hidden="true"></i>
+                </div>
+                <div class="sk-panel" role="tabpanel" id="sketch-panel" aria-labelledby="tab-timeline" tabindex="0"></div>
+                <div class="sk-scrim" id="sketch-scrim" hidden></div>
+                <div class="sk-sheet" id="sketch-sheet" role="dialog" aria-label="Details" hidden></div>
+              </div>
+            </div>
+
+            <span class="sk-pointer" id="sketch-pointer" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 22 22">
+                <path d="M4 2.5 17.5 10l-6 1.6L9 17.6z" fill="#f4f4f4" stroke="#0d0d0d" stroke-width="1.2" stroke-linejoin="round" />
+              </svg>
+            </span>
+          </div>
+          <div class="demo-note">
+            <p><a href="#get">Run the real one</a>, on your own competitors.</p>
+            <p id="data-note"></p>
+          </div>
+        </section>
+
+        <section id="features" class="features">
+          <div class="section-head with-action">
+            <div>
+              <h2>What it tracks</h2>
+              <p>And if you miss something, <a href="#" data-repository-link>fork it</a>.</p>
+            </div>
+            <button type="button" class="pill" id="demos-toggle" aria-pressed="false" hidden>Pause the demos</button>
+          </div>
+
+          <div class="bento" id="bento">
+            <article class="tile big w7">
+              <div class="copy">
+                <h3>A timeline for every store</h3>
+                <p>
+                  Each store's Meta ads are read once a day. Every start and stop gets its date, and a stopped ad keeps its picture and text.
+                </p>
+              </div>
+              <div class="v v-lanes" aria-hidden="true" data-demo="lanes"></div>
+            </article>
+
+            <article class="tile big w5">
+              <div class="copy">
+                <h3>Ads next to prices</h3>
+                <p>
+                  An ad that leads to a Shopify product shows its price, the store's listed-at price and the stock. A product lists the ads that lead to it.
+                </p>
+              </div>
+              <div class="v v-join" aria-hidden="true" data-demo="join">
+                <div class="m-panel">
+                  <div class="m-swap" data-part="swap">
+                    <div class="m-creative">
+                      <span class="m-shot" data-part="shot"><img data-part="image" alt="" loading="lazy" decoding="async" /></span>
+                      <span class="m-creative-body">
+                        <span class="m-kicker" data-part="kicker"></span>
+                        <b data-part="title"></b>
+                        <span class="m-clip" data-part="text"></span>
+                      </span>
+                    </div>
+                    <div class="m-leads"><i></i><span>leads to</span><i></i></div>
+                    <div class="m-products" data-part="products"></div>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="tile">
+              <div class="copy">
+                <h3>Versions, grouped</h3>
+                <p>
+                  The Ad Library lists each version of an ad as an ad of its own. The app shows them as one card with a count.
+                </p>
+              </div>
+              <div class="v v-versions" aria-hidden="true" data-demo="versions">
+                <div class="m-fan" data-part="fan"></div>
+                <div class="m-fold">
+                  <b data-part="count"></b>
+                  <span data-part="title"></span>
+                </div>
+              </div>
+            </article>
+
+            <article class="tile">
+              <div class="copy">
+                <h3>Know the advertiser</h3>
+                <p>
+                  Page likes, Instagram followers, category and the verified mark, as the Ad Library shows the page.
+                </p>
+              </div>
+              <div class="v v-page" aria-hidden="true" data-demo="page">
+                <div class="m-panel">
+                  <div class="m-swap" data-part="swap">
+                    <div class="m-page-head">
+                      <span class="m-shot small" data-part="shot"><img data-part="image" alt="" loading="lazy" decoding="async" /></span>
+                      <b data-part="name"></b>
+                      <span class="m-check" data-part="verified">
+                        <svg width="12" height="12" viewBox="0 0 14 14" fill="none">
+                          <circle cx="7" cy="7" r="6" stroke="currentColor" stroke-width="1.4" />
+                          <path d="m4.4 7.2 1.8 1.8 3.4-3.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                        Verified
+                      </span>
+                    </div>
+                    <dl class="m-facts" data-part="facts"></dl>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="tile">
+              <div class="copy">
+                <h3>Find who advertises a keyword</h3>
+                <p>
+                  Search a word and see which advertisers run ads for it, longest-running first.
+                </p>
+              </div>
+              <div class="v v-search" aria-hidden="true" data-demo="search">
+                <div class="m-panel">
+                  <div class="m-input">
+                    <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+                      <circle cx="7" cy="7" r="4.6" stroke="currentColor" stroke-width="1.5" />
+                      <path d="m10.6 10.6 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                    </svg>
+                    <span data-part="query"></span><b class="m-caret"></b>
+                  </div>
+                  <div class="m-summary" data-part="summary"></div>
+                  <div class="m-results" data-part="groups"></div>
+                </div>
+              </div>
+            </article>
+
+            <article class="tile">
+              <div class="copy">
+                <h3>A digest by email or Slack</h3>
+                <p>
+                  What changed, daily or weekly, by email or to Slack.
+                </p>
+              </div>
+              <div class="v v-digest" aria-hidden="true" data-demo="digest">
+                <div class="m-panel">
+                  <div class="m-digest-head">
+                    <b data-part="heading"></b>
+                    <span class="m-channel" data-part="channel"></span>
+                  </div>
+                  <div class="m-digest-period" data-part="period"></div>
+                  <div class="m-digest-lines" data-part="lines"></div>
+                </div>
+              </div>
+            </article>
+
+            <article class="tile">
+              <div class="copy">
+                <h3>Your AI agent can read it</h3>
+                <p>
+                  An MCP endpoint lets an agent read the history. Its token is read-only unless you let it spend.
+                </p>
+              </div>
+              <div class="v v-agent" aria-hidden="true" data-demo="agent">
+                <div class="m-chat">
+                  <div class="m-question"><span data-part="question"></span></div>
+                  <div class="m-tool" data-part="tool"></div>
+                  <div class="m-answer" data-part="answer"></div>
+                </div>
+              </div>
+            </article>
+
+            <article class="tile">
+              <div class="copy">
+                <h3>Your server, your key</h3>
+                <p>
+                  Your own install and your own Vexqo API key. What a store will cost shows before you add it.
+                </p>
+              </div>
+              <div class="v v-estimate" aria-hidden="true" data-demo="estimate">
+                <div class="m-panel">
+                  <div class="m-sum">
+                    <span><b data-count="60">60</b> live ads</span>
+                    <em><b data-count="6">6</b> credits</em>
+                  </div>
+                  <div class="m-sum">
+                    <span><b data-count="15">15</b> products</span>
+                    <em><b data-count="30">30</b> credits</em>
+                  </div>
+                  <div class="m-sum total">
+                    <span>One refresh</span>
+                    <em><b data-count="36">36</b> credits</em>
+                  </div>
+                  <div class="m-sum-note">
+                    <b data-count="1080">1,080</b> credits in 30 days, at one refresh a day
+                  </div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section id="cost" class="cost">
+          <div class="section-head">
+            <h2>What it costs</h2>
+            <p>The app is free. <span class="fg">The credits are your own Vexqo account's.</span></p>
+          </div>
+          <div class="figures">
+            <article>
+              <h3>The app</h3>
+              <p class="lead">Free</p>
+              <p class="what">
+                Open source under the MIT licence. A self-hosted install costs the Vexqo credits your key spends, and
+                nothing else.
+              </p>
+            </article>
+            <article>
+              <h3>One refresh</h3>
+              <p class="lead">36<small>credits</small></p>
+              <p class="what">
+                For a competitor with sixty live ads and fifteen products. That is 6 credits for the ads and 30 for the
+                products.
+              </p>
+            </article>
+            <article>
+              <h3>Thirty days</h3>
+              <p class="lead">1,080<small>credits</small></p>
+              <p class="what">The same competitor at one refresh a day. Confirmed stops come on top of that.</p>
+            </article>
+          </div>
+          <table class="rates">
+            <thead>
+              <tr>
+                <th scope="col">What the app reads</th>
+                <th scope="col">Credits</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">A competitor's ads</th>
+                <td>1 for every 10 ads, rounded up</td>
+              </tr>
+              <tr>
+                <th scope="row">A product's price and availability</th>
+                <td>2 for each product</td>
+              </tr>
+              <tr>
+                <th scope="row">An ad that left the list, to confirm that it stopped</th>
+                <td>2 for each ad</td>
+              </tr>
+              <tr>
+                <th scope="row">A keyword search, for every 30 ads it lists</th>
+                <td>3 at most</td>
+              </tr>
+              <tr>
+                <th scope="row">The lookup before you add a competitor</th>
+                <td>7 at most</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="fine">
+            What the Ad Library says about an ad and about the advertiser's page comes with the read of the ads and costs
+            nothing more. These are the list prices of Nov 29, 2026. The app reads the price list of your own Vexqo
+            account and works with that one.
+          </p>
+          <p class="actions"><a class="button" href="https://vexqo.dev" rel="noopener">Get a Vexqo API key</a></p>
+        </section>
+
+        <section id="limits" class="limits">
+          <div class="section-head">
+            <h2>What it does not do</h2>
+            <p>Four limits to know before you install.</p>
+          </div>
+          <ul>
+            <li><span class="fg">Meta ads only.</span> It reads no other ad platform.</li>
+            <li>
+              <span class="fg">Product data for Shopify stores only.</span> For any other store it shows the ads without
+              prices and says why.
+            </li>
+            <li>
+              <span class="fg">Price history starts on the day you add a store.</span> It has no prices from before.
+            </li>
+            <li><span class="fg">One account for each self-hosted install.</span> No teams, no seats.</li>
+          </ul>
+        </section>
+
+        <section id="get" class="closing">
+          <svg class="closing-mark" width="92" height="78" viewBox="0 0 26 22" fill="none" aria-hidden="true">
+            <circle cx="7.5" cy="14" r="5.5" stroke="currentColor" stroke-width="1.3" />
+            <circle cx="18.5" cy="14" r="5.5" stroke="currentColor" stroke-width="1.3" />
+            <path d="M5 8.5 7.4 3h2.9v5.5M21 8.5 18.6 3h-2.9v5.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <h2>Get <span data-product-name>OpenEcom</span></h2>
+          <p>Free and open source. You need Docker with the Compose plugin.</p>
+          <div class="code">
+            <button type="button" class="copy-button" id="copy-start" data-label="Copy" data-done="Copied">Copy</button>
+            <pre><code id="start-code">git clone &lt;repository&gt; tracker
+cd tracker
+echo "APP_SECRET=$(openssl rand -hex 32)" &gt; .env
+docker compose up -d --build</code></pre>
+          </div>
+          <p class="after-code">
+            Replace <code>&lt;repository&gt;</code> with the address of the repository. Then open
+            <code>http://localhost:3000</code>. The app opens on sample data until you enter a Vexqo API key.
+          </p>
+          <p class="get">
+            <a class="button" href="#" data-repository-link>View the repository</a>
+            <span class="pill">MIT licence</span>
+          </p>
+        </section>
+      </main>
+
+      <footer>
+        <p class="footer-links">
+          <a href="#" data-repository-link>Repository</a>
+          <a href="https://vexqo.dev" rel="noopener">Data from the Vexqo API</a>
+          <span>MIT licence</span>
+        </p>
+        <p class="footer-note" id="footer-note" hidden></p>
+      </footer>
+    </div>
+
+    <!-- The pieces the script copies and fills. A store's words go in as text, never as markup. -->
+    <template id="tpl-store">
+      <button type="button" class="sk-store" aria-pressed="false">
+        <span class="sk-thumb" data-part="shot"><img data-part="image" alt="" decoding="async" /></span>
+        <span class="sk-store-name" data-part="name"></span>
+        <em data-part="count"></em>
+      </button>
+    </template>
+
+    <template id="tpl-fact">
+      <div class="sk-fact">
+        <dt data-part="label"></dt>
+        <dd><span data-part="value"></span> <small data-part="more"></small></dd>
+      </div>
+    </template>
+
+    <template id="tpl-days">
+      <div class="tl-days"></div>
+    </template>
+
+    <template id="tpl-grid">
+      <div class="cr-grid"></div>
+    </template>
+
+    <template id="tpl-list">
+      <div class="pr-list"></div>
+    </template>
+
+    <template id="tpl-join-shot">
+      <span class="m-shot" data-part="shot"><img data-part="image" alt="" loading="lazy" decoding="async" /></span>
+    </template>
+
+    <template id="tpl-page-shot">
+      <span class="m-shot small" data-part="shot"><img data-part="image" alt="" loading="lazy" decoding="async" /></span>
+    </template>
+
+    <template id="tpl-day">
+      <div class="tl-day">
+        <p class="tl-date" data-part="date"></p>
+        <div class="tl-list" data-part="list"></div>
+      </div>
+    </template>
+
+    <template id="tpl-entry">
+      <button type="button" class="tl-entry">
+        <span class="tl-mark" data-part="mark">
+          <svg class="when-started" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 2v8L10 6z" fill="currentColor" /></svg>
+          <svg class="when-stopped" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="2.5" width="7" height="7" rx="1.2" fill="currentColor" /></svg>
+        </span>
+        <span class="tl-thumb" data-part="shot"><img data-part="image" alt="" decoding="async" /></span>
+        <span class="tl-body">
+          <span class="tl-what" data-part="what"></span>
+          <span class="tl-title" data-part="title"></span>
+          <span class="tl-meta" data-part="meta"></span>
+        </span>
+      </button>
+    </template>
+
+    <template id="tpl-note">
+      <p class="sk-note" data-part="text"></p>
+    </template>
+
+    <template id="tpl-card">
+      <button type="button" class="cr-card">
+        <span class="cr-shot" data-part="shot">
+          <img data-part="image" alt="" decoding="async" />
+          <span class="cr-format" data-part="format"></span>
+        </span>
+        <span class="cr-body">
+          <span class="cr-top">
+            <span class="cr-title" data-part="title"></span>
+            <span class="badge" data-part="state"></span>
+          </span>
+          <span class="cr-text" data-part="text"></span>
+          <span class="cr-meta" data-part="meta"></span>
+          <span class="cr-leads" data-part="leads"></span>
+        </span>
+      </button>
+    </template>
+
+    <template id="tpl-product">
+      <button type="button" class="pr-row">
+        <span class="pr-shot" data-part="shot"><img data-part="image" alt="" decoding="async" /></span>
+        <span class="pr-main">
+          <span class="pr-name" data-part="name"></span>
+          <span class="pr-type" data-part="type"></span>
+        </span>
+        <span class="pr-price" data-part="price"></span>
+        <span class="pr-stock">
+          <span class="badge" data-part="stock"></span>
+          <span class="pr-variants" data-part="variants"></span>
+        </span>
+        <span class="pr-count" data-part="count"></span>
+      </button>
+    </template>
+
+    <template id="tpl-creative-sheet">
+      <div class="sh-creative">
+        <span class="sh-shot" data-part="shot"><img data-part="image" alt="" decoding="async" /></span>
+        <div class="sh-body">
+          <div class="sh-top">
+            <p class="sh-title" data-part="title"></p>
+            <button type="button" class="sk-icon" data-part="close" aria-label="Close the details">
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="m3 3 8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+            </button>
+          </div>
+          <p class="sh-badges">
+            <span class="badge" data-part="state"></span>
+            <span class="badge quiet" data-part="format"></span>
+            <span class="badge quiet" data-part="versions"></span>
+            <span class="badge quiet" data-part="cta"></span>
+          </p>
+          <p class="sh-text" data-part="text"></p>
+          <dl class="sh-facts" data-part="facts"></dl>
+          <div class="sh-links" data-part="products"></div>
+        </div>
+      </div>
+    </template>
+
+    <template id="tpl-product-sheet">
+      <div class="sh-product">
+        <div class="sh-top">
+          <span class="sh-shot small" data-part="shot"><img data-part="image" alt="" decoding="async" /></span>
+          <div class="sh-heading">
+            <p class="sh-title" data-part="title"></p>
+            <p class="sh-sub" data-part="sub"></p>
+          </div>
+          <button type="button" class="sk-icon" data-part="close" aria-label="Close the details">
+            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="m3 3 8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+          </button>
+        </div>
+        <dl class="sh-facts wide" data-part="facts"></dl>
+        <p class="sh-label" data-part="label"></p>
+        <div class="sh-links" data-part="creatives"></div>
+      </div>
+    </template>
+
+    <template id="tpl-sheet-fact">
+      <div>
+        <dt data-part="label"></dt>
+        <dd data-part="value"></dd>
+      </div>
+    </template>
+
+    <template id="tpl-sheet-link">
+      <button type="button" class="sh-link">
+        <span class="sh-thumb" data-part="shot"><img data-part="image" alt="" decoding="async" /></span>
+        <span class="sh-link-body">
+          <span class="sh-link-title" data-part="title"></span>
+          <span class="sh-link-meta" data-part="meta"></span>
+        </span>
+        <span class="badge" data-part="state"></span>
+      </button>
+    </template>
+
+    <template id="tpl-lane">
+      <div class="m-lane">
+        <div class="m-head">
+          <span class="m-shot tiny" data-part="shot"><img data-part="image" alt="" loading="lazy" decoding="async" /></span>
+          <span data-part="name"></span>
+          <em data-part="count"></em>
+        </div>
+        <div class="m-rows" data-part="rows"></div>
+      </div>
+    </template>
+
+    <template id="tpl-lane-row">
+      <div class="m-event">
+        <span class="m-shot small" data-part="shot"><img data-part="image" alt="" loading="lazy" decoding="async" /></span>
+        <span class="m-event-body">
+          <span class="m-event-what" data-part="what"></span>
+          <span class="m-event-title" data-part="title"></span>
+        </span>
+      </div>
+    </template>
+
+    <template id="tpl-join-product">
+      <div class="m-product">
+        <span class="m-shot small" data-part="shot"><img data-part="image" alt="" loading="lazy" decoding="async" /></span>
+        <span class="m-product-body">
+          <b data-part="name"></b>
+          <span data-part="price"></span>
+        </span>
+        <span class="badge" data-part="stock"></span>
+      </div>
+    </template>
+
+    <template id="tpl-version">
+      <span class="m-version"><img data-part="image" alt="" loading="lazy" decoding="async" /></span>
+    </template>
+
+    <template id="tpl-page-fact">
+      <div class="m-fact">
+        <dt data-part="label"></dt>
+        <dd><b data-part="value"></b> <span data-part="more"></span></dd>
+      </div>
+    </template>
+
+    <template id="tpl-search-row">
+      <div class="m-row">
+        <span class="m-row-name" data-part="name"></span>
+        <em data-part="meta"></em>
+      </div>
+    </template>
+
+    <template id="tpl-digest-store">
+      <p class="m-digest-store" data-part="name"></p>
+    </template>
+
+    <template id="tpl-digest-line">
+      <p class="m-digest-line"><i></i><span><span data-part="lead"></span><b data-part="label"></b></span></p>
+    </template>
+
+    <script src="data.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

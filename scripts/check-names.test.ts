@@ -6,6 +6,7 @@ import {
   type CodeName,
   collectNames,
   findViolations,
+  namesInLandingSource,
   namesInSource,
   routeNames,
   splitName,
@@ -118,6 +119,44 @@ describe('namesInSource', () => {
   });
 });
 
+describe('namesInLandingSource', () => {
+  const kinds = (file: string, text: string) =>
+    namesInLandingSource({ file, text }).map((entry) => `${entry.kind} ${entry.name}`);
+
+  it('reads the ids, classes and data attributes of the markup', () => {
+    expect(
+      kinds('landing/index.html', '<div id="hero" class="tile big" data-part="shot" data-ready><p>New ads</p></div>'),
+    ).toEqual(['id hero', 'class tile', 'class big', 'data attribute data-part', 'data attribute shot', 'data attribute data-ready']);
+  });
+
+  it('reads the class and id selectors of a style sheet and leaves values, numbers and urls alone', () => {
+    expect(
+      kinds(
+        'landing/styles.css',
+        '/* .sponsor-note */\n@font-face { src: url(fonts/ad.woff2); }\n.tile.big > .m-shot, #sketch:hover { opacity: .5; content: ".promo"; }\n@media (width <= 620px) { .wrap { margin: 0; } }',
+      ),
+    ).toEqual(['class tile', 'class big', 'class m-shot', 'id sketch', 'class wrap']);
+  });
+
+  it('reads the names a script sets and looks up', () => {
+    expect(
+      kinds(
+        'landing/app.js',
+        "row.classList.toggle('is-on', on); probe.className = 'probe'; byId('sketch-play'); copyOf('tpl-card'); root.dataset.view = 'x'; part(root, 'shot'); el.textContent = 'Ads that lead here';",
+      ),
+    ).toEqual(['class is-on', 'class probe', 'id sketch-play', 'id tpl-card', 'data attribute view']);
+  });
+
+  it('fails an ad-like name in each of the three', () => {
+    const names = [
+      ...namesInLandingSource({ file: 'landing/index.html', text: '<div data-part="ad-slot"></div>' }),
+      ...namesInLandingSource({ file: 'landing/styles.css', text: '.banner-row { color: red; }' }),
+      ...namesInLandingSource({ file: 'landing/app.js', text: "node.classList.add('sponsored');" }),
+    ];
+    expect(findViolations(names).map((entry) => entry.parts)).toEqual([['ad'], ['banner'], ['sponsored']]);
+  });
+});
+
 describe('collectNames', () => {
   let root: string | undefined;
 
@@ -150,6 +189,26 @@ describe('collectNames', () => {
       'src/web/banners file banners',
       'src/web/banners/list.tsx id sponsor-list',
       'src/web/components/AdCard.tsx file AdCard.tsx',
+    ]);
+  });
+
+  it('reads the file names and the names in the files of the landing page', () => {
+    root = mkdtempSync(join(tmpdir(), 'check-names-'));
+    write('landing/index.html', '<section id="promo"></section>');
+    write('landing/styles.css', '.ads-grid { display: grid; }');
+    write('landing/app.js', "node.classList.add('advert');");
+    write('landing/img/banner-1.jpg', '');
+    write('landing/img/c-store-1.jpg', '');
+
+    const found = findViolations(collectNames(root, []))
+      .map((violation) => `${violation.file} ${violation.kind} ${violation.name}`)
+      .sort();
+
+    expect(found).toEqual([
+      'landing/app.js class advert',
+      'landing/img/banner-1.jpg file banner-1.jpg',
+      'landing/index.html id promo',
+      'landing/styles.css class ads-grid',
     ]);
   });
 

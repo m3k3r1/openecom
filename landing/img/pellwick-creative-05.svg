@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080" width="1080" height="1080">
+  <title>The Starter Trio</title>
+  <rect width="1080" height="1080" fill="#a2546a"/>
+  <rect x="64" y="64" width="952" height="952" rx="36" fill="#ffffff" fill-opacity="0.08"/>
+  <text x="120" y="484" font-family="Helvetica, Arial, sans-serif" fill="#ffffff" font-size="96" font-weight="700">The Starter</text>
+  <text x="120" y="596" font-family="Helvetica, Arial, sans-serif" fill="#ffffff" font-size="96" font-weight="700">Trio</text>
+  <text x="120" y="688" font-family="Helvetica, Arial, sans-serif" fill="#ffffff" font-size="46" fill-opacity="0.85">Three steps for £49</text>
+  <text x="120" y="944" font-family="Helvetica, Arial, sans-serif" fill="#ffffff" font-size="32" letter-spacing="5" fill-opacity="0.7">PELLWICK SKIN</text>
+</svg>

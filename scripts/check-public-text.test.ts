@@ -2,7 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { collectPublicText, findMethodWords, hitsIn, type SourceText, visibleText } from './check-public-text';
+import {
+  collectPublicText,
+  findMethodWords,
+  findWordingProblems,
+  hitsIn,
+  type SourceText,
+  visibleMarkup,
+  visibleText,
+} from './check-public-text';
 
 const text = (file: string, content: string): SourceText => ({ file, kind: 'text', text: content });
 const code = (file: string, content: string): SourceText => ({ file, kind: 'code', text: content });
@@ -166,6 +174,62 @@ describe('hitsIn', () => {
   });
 });
 
+describe('the landing page', () => {
+  it('reads the text of a page and the attributes a user reads, and blanks the rest', () => {
+    const html = [
+      '<!-- a proxy note for the owner -->',
+      '<section class="proxy-row" data-x="crawl"><h1>Ads, next to prices</h1>',
+      '<img src="img/scraper.png" alt="A headless shot" />',
+      '<script>const via = "proxy";</script><style>.crawl { color: red; }</style>',
+      '</section>',
+    ].join('\n');
+    const visible = visibleMarkup(html);
+
+    expect(visible).toHaveLength(html.length);
+    expect(visible.split('\n').map((line) => line.trim())).toEqual(['', 'Ads, next to prices', 'A headless shot', '', '']);
+    expect(hitsIn({ file: 'landing/index.html', kind: 'markup', text: html }).map((hit) => hit.word)).toEqual([
+      'headless',
+    ]);
+  });
+
+  it('holds the page to its wording rules', () => {
+    expect(findWordingProblems('Seamless tracking! The best and cheapest tool \u2014 now in beta.').map((found) => found.word)).toEqual([
+      'Seamless',
+      '!',
+      'best',
+      'cheapest',
+      '\u2014',
+      'beta',
+    ]);
+    expect(findWordingProblems('Unlock more. It is more reliable and powerful.').map((found) => found.word)).toEqual([
+      'Unlock',
+      'more reliable',
+      'powerful',
+    ]);
+    expect(findWordingProblems('The app is free. A best-of list is not this page, and alphabet is fine.')).toEqual([
+      { index: 19, word: 'best' },
+    ]);
+    expect(findWordingProblems('Your competitors\' ads, next to their prices. A digest by email or Slack.')).toEqual([]);
+  });
+
+  it('holds a store\'s words in the real set to the method words alone', () => {
+    const root = mkdtempSync(join(tmpdir(), 'public-text-'));
+    try {
+      mkdirSync(join(root, 'landing', 'real'), { recursive: true });
+      writeFileSync(join(root, 'landing', 'index.html'), '<p>Free and open source!</p>');
+      writeFileSync(join(root, 'landing', 'app.js'), "node.textContent = 'Read through a proxy';");
+      writeFileSync(join(root, 'landing', 'real', 'data.js'), "window.x = { text: 'HALF PRICE! The best gown \u2014 by a scraper' };");
+
+      const hits = collectPublicText(root)
+        .flatMap(hitsIn)
+        .map(({ file, word }) => `${file} ${word}`);
+      expect(hits).toEqual(['landing/app.js proxy', 'landing/index.html !', 'landing/real/data.js scraper']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('visibleText', () => {
   it('keeps the text a user reads at its place and blanks the rest', () => {
     const source = "const label = 'Open';\nexport const A = () => <b className=\"x\">Hi</b>;\n";
@@ -247,6 +311,8 @@ describe('the repository', () => {
     expect(files).toContain('docs/self-hosting.md');
     expect(files.some((file) => file.startsWith('skills/'))).toBe(true);
     expect(files.some((file) => file.startsWith('src/web/') && file.endsWith('.tsx'))).toBe(true);
+    expect(files).toContain('landing/index.html');
+    expect(files).toContain('landing/app.js');
 
     expect(sources.flatMap(hitsIn)).toEqual([]);
   });
