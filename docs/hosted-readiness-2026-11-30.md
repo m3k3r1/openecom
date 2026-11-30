@@ -1,12 +1,37 @@
 # Hosted readiness — 2026-11-30
 
-The landing page and the app have a connected hosted signup path. This is a local implementation and verification report; no service or repository was published.
+The repository, landing page and hosted app are public. The hosted app currently supports accounts and sample data; paid plans and live tracking remain disabled until the production services below are configured.
+
+## Published
+
+- Repository: https://github.com/m3k3r1/openecom, with a dedicated Vexqo API key section.
+- Landing: https://openseo.vexqo.dev. The default interactive example uses the real store snapshot collected on November 30. Invented samples remain available with `?set=sample`.
+- Hosted app: https://app-openseo.vexqo.dev. The landing's **Use hosted** button opens `/sign-in`, with **Create account** available there.
+- A separate OpenEcom project on Dokploy runs the static landing and Docker app. The app has a persistent data volume, one replica and stop-first updates. Both domains use Cloudflare DNS and HTTPS.
+- The Docker image built successfully on Dokploy, the app container became healthy, and the public `/api/health` returned `{"ok":true}`. The public login and real landing examples were checked in the in-app browser.
+
+For this custom Git source, `application.redeploy` rebuilt the existing checkout. `application.deploy` fetched the new commit. Always verify public page contents after deploying.
+
+## Stripe sandbox verification
+
+The separate Stripe business account is labeled **OpenEcom**. Its dedicated sandbox has Starter ($10), Growth ($30) and Scale ($100) monthly prices, plus an OpenEcom customer portal configuration.
+
+The actual app Stripe adapter was exercised against the sandbox through the authorized Stripe CLI profile. A temporary local database and a fake Vexqo provider kept these checks isolated from production data and API usage.
+
+- Starter Checkout completed with Stripe's test card and granted a $10 monthly allowance.
+- A $10 top-up completed and added $10 to the separate top-up balance. The app displayed payment confirmation after returning from Checkout.
+- The portal upgraded Starter to Growth, charged the sandbox's $20 proration, and increased the allowance to $36 without changing the $10 top-up balance.
+- Repeating synchronization left both balances unchanged; payments were not counted twice.
+- The portal scheduled cancellation at the end of the paid period on December 30. The subscription and paid balance remained active until then.
+- Subscription and top-up Checkout amounts stay in USD. Stripe accepted an explicit subscription Checkout request with adaptive pricing disabled.
+
+These checks synchronized real Stripe payment records locally. They did **not** verify delivery to a deployed webhook, automatic renewals, payment failures or production mail. The first subscription return required signing in again in the shared local browser setup; the subsequent top-up return preserved the session. Repeat the return flow on the isolated deployed sandbox before enabling paid access.
 
 ## Running locally
 
 | Service | Address | Data and payments |
 |---|---|---|
-| Landing page | http://127.0.0.1:8080 | Interactive sample stores; hosted offers from port 3001 |
+| Landing page | http://127.0.0.1:8080 | Interactive real store snapshot; hosted offers from port 3001 |
 | Existing self-hosted app | http://localhost:3000 | Existing database and saved Vexqo key |
 | Hosted preview | http://127.0.0.1:3001 | Temporary database, invented tracking data and simulated payments |
 
@@ -25,7 +50,7 @@ Run the hosted preview again with `pnpm preview:hosted`. Its accounts and data d
 
 ## Verification
 
-- `pnpm test`: 1,010 tests passed across 63 files.
+- `pnpm test`: 1,011 tests passed across 63 files after adding the portal configuration check. The subsequent currency change passed all 10 Stripe adapter tests and type checking.
 - Full browser suite: 80 tests passed before the final mobile pricing regression was added. The subsequent billing and landing run passed all 19 tests, including that new regression. The suite now contains 81 tests.
 - `pnpm typecheck`, `pnpm build`, `pnpm check:names`, `pnpm check:text` and `git diff --check` passed. The existing client bundle size warning remains.
 - `pnpm db:generate`: no further schema changes after migration `0006_dizzy_johnny_blaze.sql`.
@@ -34,11 +59,11 @@ Run the hosted preview again with `pnpm preview:hosted`. Its accounts and data d
 
 ## Remaining before a paid public launch
 
-1. Choose the public app/domain and deployment target, configure persistent storage/backups and the operator's Vexqo account.
-2. Create real Stripe products/prices and a webhook, configure the customer portal, and verify checkout, renewal, top-up, cancellation and payment failures in Stripe test mode. The local provider does not verify Stripe connectivity or configuration.
-3. Configure an actual mail sender and verify password reset and digest delivery.
-4. Verify the Docker image. The local Docker version request returned a daemon HTTP 500 during this session, so no image build was verified.
-5. Publish the repository when ready, then set `appUrl` and `repositoryUrl` in `landing/config.js`. Without configuration the published landing page shows a preparation notice; it does not promise an available signup.
+1. Complete OpenEcom's Stripe business verification and authorize live CLI access. Live products and prices have not been created.
+2. Configure the production Vexqo account, Stripe secret key, webhook signing secret and matching live tier/portal identifiers. Keep billing disabled until these are ready together.
+3. Verify deployed webhook delivery, renewal, payment failure and checkout return behavior in an isolated sandbox. Local readback does not establish automatic fulfillment.
+4. Configure an actual mail sender and verify password reset and digest delivery.
+5. Configure and test off-server backups of the persistent data volume.
 
 The earlier handoff references twelve review findings but describes only the four fixed here. This report does not assert that the other findings are resolved. The earlier open product work also remains: paid reach details, dynamic creative version copy, active-time/display-link fields, decisions about stop detection and continued product refreshes, and the reported upstream Shopify inconsistencies. The stop rules were not changed in this work.
 
